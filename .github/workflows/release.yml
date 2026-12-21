@@ -1,0 +1,81 @@
+name: Build and release
+
+# Push a tag like v1.0.0 to publish a release, or run it by hand from the Actions tab.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Signing key from secrets
+        env:
+          KEYSTORE_B64: ${{ secrets.GUARD_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+            echo "GUARD_KEYSTORE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
+          else
+            echo "No signing secret set: the APK will use a debug key."
+          fi
+      - name: Build APK
+        env:
+          GUARD_KEYSTORE_PASSWORD: ${{ secrets.GUARD_KEYSTORE_PASSWORD }}
+          GUARD_KEY_ALIAS: ${{ secrets.GUARD_KEY_ALIAS }}
+          GUARD_KEY_PASSWORD: ${{ secrets.GUARD_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk "$GITHUB_WORKSPACE/PhoneGuard.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PhoneGuard.apk
+          path: PhoneGuard.apk
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build PCGuard-Setup.exe
+        shell: powershell
+        run: ./windows-app/build.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PCGuard-Setup.exe
+          path: windows-app/dist/PCGuard-Setup.exe
+
+  release:
+    needs: [android, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_type == 'tag' && github.ref_name || format('build-{0}', github.run_number) }}
+          name: ${{ github.ref_type == 'tag' && github.ref_name || format('Build {0}', github.run_number) }}
+          make_latest: true
+          files: |
+            PhoneGuard.apk
+            PCGuard-Setup.exe
+          body: |
+            **Android (Samsung and other phones):** download `PhoneGuard.apk` on the phone and open it.
+            **Windows:** paste this into PowerShell:
+            ```
+            irm https://raw.githubusercontent.com/jjdlabee/Unattended-/main/setup.ps1 | iex
+            ```
+            `PCGuard-Setup.exe` is the same app as a single file, for PCs where Smart App Control is off.

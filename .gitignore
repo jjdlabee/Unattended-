@@ -6,3 +6,6 @@ guard-log.txt
 
 # Shortcuts hold this PC's folder path; install-guard.ps1 rebuilds them
 *.lnk
+
+# Build output
+windows-app/dist/

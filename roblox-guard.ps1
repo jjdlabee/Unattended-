@@ -1,7 +1,8 @@
 # Roblox guard: watches for Roblox. When it starts it is closed at once,
 # your phone is pinged via ntfy, a full-screen warning is shown, then the PC locks.
-#   -Test   simulate one catch (warning + ping + lock) without Roblox running
-param([switch]$Test)
+#   -Test     simulate one catch (warning + ping + lock) without Roblox running
+#   -NoLock   with -Test: skip the lock (for checking the warning)
+param([switch]$Test, [switch]$NoLock)
 
 $ErrorActionPreference = 'Continue'
 $here    = Split-Path -Parent $MyInvocation.MyCommand.Path
@@ -73,12 +74,12 @@ function Invoke-Catch([string[]]$names) {
     if (Test-Path $logPath) {
         $today += @(Select-String -Path $logPath -Pattern ("^{0:yyyy-MM-dd}.*CAUGHT" -f $when)).Count
     }
-    $body = "Roblox was opened on your PC at {0:h:mm tt} ({0:ddd d MMM}) and was closed. The PC is now locked.`nOpened: {1}`nTimes today: {2}" -f $when, $what, $today
+    $body = "Roblox was opened on {3} at {0:h:mm tt} ({0:ddd d MMM}) and was closed. The PC is now locked.`nOpened: {1}`nTimes today: {2}" -f $when, $what, $today, $env:COMPUTERNAME
     Write-GuardLog ("CAUGHT  opened: $what  (signed in as $env:USERNAME)")
 
     $sent = Send-PhonePing $body
     Show-Warning
-    rundll32.exe user32.dll,LockWorkStation
+    if (-not $NoLock) { rundll32.exe user32.dll,LockWorkStation }
     Write-GuardLog ("Warning shown, PC locked, phone ping " + $(if ($sent) { 'sent' } else { 'FAILED' }))
 }
 

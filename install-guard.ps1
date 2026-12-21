@@ -53,14 +53,14 @@ $folderShortcuts = @(
 foreach ($s in $folderShortcuts) {
     $l = $ws.CreateShortcut((Join-Path $here ($s.Name + '.lnk')))
     $l.TargetPath       = 'C:\Windows\System32\conhost.exe'
-    $l.Arguments        = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + (Join-Path $here $s.Script) + '" ' + $s.Args
+    $l.Arguments        = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + (Join-Path $here $s.Script) + '" ' + $s.Args
     $l.WorkingDirectory = $here
     $l.IconLocation     = 'C:\Windows\System32\' + $s.Icon
     $l.Save()
 }
 
 # Startup shortcut so the guard runs at every sign-in
-$launchArgs = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "' + $guard + '"'
+$launchArgs = '--headless powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $guard + '"'
 $lnk  = $ws.CreateShortcut($shortcut)
 $lnk.TargetPath       = 'C:\Windows\System32\conhost.exe'
 $lnk.Arguments        = $launchArgs

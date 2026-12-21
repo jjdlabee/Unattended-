@@ -1,89 +1,79 @@
-# PC Guard
+# PC Guard + Phone Guard
 
-Keeps your Windows PC on (so things like remote Claude sessions keep running) while stopping other people from using it.
+Stops other people from playing Roblox on your PC or phone while you're away, and tells you when they try. Your PC stays on, so things like remote Claude sessions keep running.
 
-- **Roblox block**: whenever Roblox starts, it's closed within about 2 seconds, a full-screen warning is shown, your phone gets an alert through [ntfy](https://ntfy.sh), and the PC locks.
-- **Auto-lock**: optionally locks the PC after a few minutes idle. Programs keep running behind the lock screen.
+When someone opens Roblox:
 
-Windows only. Uses the built-in Windows PowerShell 5.1, so there's nothing to install on the PC.
+1. Roblox is closed straight away.
+2. A full-screen red warning says it's not their device and the owner has been told.
+3. You get an alert on your phone through the free [ntfy](https://ntfy.sh) app: which device, what time, how many times today.
+4. The device locks.
 
-## What a catch looks like
+## Install
 
-1. Roblox is closed (Roblox Player/Studio, the Microsoft Store version, Bloxstrap, Fishstrap).
-2. Your phone gets an alert: *"Roblox was opened on your PC at 3:42 PM (Mon 21 Dec) and was closed. The PC is now locked."* It includes what was opened and how many times today.
-3. A red full-screen warning shows for 12 seconds. Alt+F4 doesn't close it.
-4. The PC locks.
+### Windows PC
 
-Every catch is logged in `guard-log.txt`.
-
-## Setup on a new PC
-
-1. **Lock down Windows**
-   - Set a PIN: *Settings → Accounts → Sign-in options*.
-   - Never sleep: *Settings → System → Power → Screen and sleep → "Make my device sleep after" = Never*.
-2. **Get the files**: clone this repo (or copy the folder) anywhere.
-3. **Install the guard**: in PowerShell, in this folder:
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\install-guard.ps1
-   ```
-   This:
-   - creates `guard-config.json` with a new private ntfy topic (if it doesn't exist yet)
-   - starts the guard hidden and adds it to Windows startup
-   - creates the four on/off shortcuts in this folder
-   - prints your ntfy topic
-4. **Set up your phone**
-   1. Install **ntfy** (App Store / Google Play).
-   2. Tap **+**, enter the topic the installer printed, keep the server as **ntfy.sh**, and tap **Subscribe**.
-   3. Allow notifications. On Android, also let ntfy run in the background.
-
-   To use the **same topic as another PC**, copy that PC's `guard-config.json` into this folder *before* step 3.
-5. **Test it** (shows the warning, pings your phone, and locks the PC):
-   ```powershell
-   powershell -NoProfile -ExecutionPolicy Bypass -File .\roblox-guard.ps1 -Test
-   ```
-
-## Turning things on and off
-
-Double-click a shortcut in this folder. A popup confirms what it did.
-
-| Shortcut | Does |
-|---|---|
-| Roblox Block - ON | Starts the guard, and it starts again at every sign-in |
-| Roblox Block - OFF | Stops the guard and removes it from startup |
-| Auto-Lock - ON | Locks after 5 minutes idle |
-| Auto-Lock - OFF | No idle lock |
-
-Or from PowerShell:
+Open **PowerShell** (Start → type `PowerShell` → Enter), paste this and press Enter:
 
 ```powershell
-.\install-guard.ps1              # block on
-.\install-guard.ps1 -Uninstall   # block off
-.\enable-autolock.ps1 -Minutes 10
-.\enable-autolock.ps1 -Off
+irm https://raw.githubusercontent.com/jjdlabee/Unattended-/main/setup.ps1 | iex
 ```
 
-(Add `powershell -NoProfile -ExecutionPolicy Bypass -File` in front if scripts are blocked on your PC.)
+PC Guard opens and shows your **alert code**. The Roblox block is already on and starts with Windows. You can open PC Guard again from the Start menu or desktop.
 
-## Settings: `guard-config.json`
+> **Why a command and not an .exe?** Windows 11's Smart App Control blocks unsigned programs, and PowerShell isn't affected. If Smart App Control is off on your PC, you can use [`PCGuard-Setup.exe`](https://github.com/jjdlabee/Unattended-/releases/latest/download/PCGuard-Setup.exe) instead. Windows may say "Windows protected your PC": click **More info → Run anyway**.
 
-| Key | Meaning |
-|---|---|
-| `ntfyTopic` | Your private ntfy topic. **Keep it secret**: anyone with it can read your alerts or send you fake ones. |
-| `warningSeconds` | How long the red warning stays up |
-| `warningText` | The warning message |
+### Android phone (Samsung and others)
 
-See `guard-config.example.json`. The real `guard-config.json`, `guard-log.txt` and the `.lnk` shortcuts are git-ignored.
+1. On the phone, download **[PhoneGuard.apk](https://github.com/jjdlabee/Unattended-/releases/latest/download/PhoneGuard.apk)** and open it.
+2. If asked, allow your browser or My Files to **install unknown apps**, then tap **Install**.
+3. Open **Phone Guard** and tap **Open settings**. On Samsung: **Installed apps → Phone Guard → On**.
+   - If the switch is greyed out or says *Restricted setting*: in Phone Guard tap **App info**, then **⋮ (top right) → Allow restricted settings**, and try again.
+4. The badge at the top turns green: **Protecting**.
 
-## Files
+Phone Guard only gets events from the Roblox app (`com.roblox.client`). It can't see anything else on the phone.
 
-| File | Purpose |
-|---|---|
-| `roblox-guard.ps1` | The guard loop (`-Test` simulates one catch) |
-| `install-guard.ps1` | Install/start, or `-Uninstall`; makes the config and shortcuts |
-| `enable-autolock.ps1` | Auto-lock on (`-Minutes N`) or `-Off` |
+### Alerts on your phone
+
+1. Install **ntfy** from Google Play or the App Store.
+2. Tap **+**, enter the alert code from PC Guard (or Phone Guard), keep the server as `ntfy.sh` and tap **Subscribe**.
+3. Use **Send test alert** in PC Guard or Phone Guard to check it works.
+
+To get PC and phone alerts in one place, use the same code on both. In Phone Guard, paste the PC's code and tap **Save**. In PC Guard, use **Use a different code**.
+
+Keep the code private. Anyone who has it can read your alerts or send you fake ones.
+
+## Using it
+
+**PC Guard (Windows)**
+- **Roblox block**: on or off. It's on after install and starts with Windows.
+- **Auto-lock**: locks the PC after N minutes idle. It's off by default, so you can catch people in the act.
+- **Open log**: every catch, with the time.
+- **Uninstall**: removes everything.
+
+**Phone Guard (Android)**
+- **Roblox block** and **Lock the phone after the warning** switches.
+- **Preview warning** and **Edit message**.
+- **Recent catches**.
 
 ## Limits
 
-- If the PC is locked, someone can only trigger this by unlocking it, so after a real alert, **change your PIN**.
-- Someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*).
-- Holding the power button or restarting still works from the lock screen, and that ends anything running.
+- A locked device can only trigger this if someone unlocks it. If you get an alert while the device was locked, **change your PIN**.
+- On a PC, someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*). On a phone, someone can turn off the accessibility service in Settings.
+- The power button still works from the lock screen. Restarting the PC ends anything that was running.
+
+## For developers
+
+| Path | What it is |
+|---|---|
+| `roblox-guard.ps1` | The Windows guard loop (`-Test` simulates a catch, `-NoLock` skips the lock) |
+| `install-guard.ps1` | Turns the guard on or off (`-Uninstall`), makes the config and shortcuts |
+| `enable-autolock.ps1` | Auto-lock on (`-Minutes N`) or `-Off` |
+| `setup.ps1` | Windows installer (one-liner above, or run from a clone) |
+| `windows-app/` | PC Guard window (C#, .NET Framework 4, WinForms). `build.ps1` makes the .exe; `PCGuard.ps1` runs it without an .exe |
+| `android/` | Phone Guard (Kotlin, Material 3, minSdk 28) |
+| `.github/workflows/release.yml` | Builds the APK and .exe and publishes a release when a `v*` tag is pushed |
+
+The Windows files install to `%LOCALAPPDATA%\PCGuard`. `guard-config.json` there holds the alert code and warning text. See `guard-config.example.json`.
+
+Build the APK locally with JDK 17 and the Android SDK: `cd android && ./gradlew assembleRelease`. Release signing uses the `GUARD_KEYSTORE*` and `GUARD_KEY_*` environment variables, or the repo secrets in CI. Without them it falls back to the debug key.
