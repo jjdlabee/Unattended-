@@ -28,7 +28,7 @@ PC Guard opens and shows your **alert code**. The Roblox block is already on and
 1. On the phone, download **[PhoneGuard.apk](https://github.com/jjdlabee/Unattended-/releases/latest/download/PhoneGuard.apk)** and open it.
 2. If asked, allow your browser or My Files to **install unknown apps**, then tap **Install**. Play Protect may say it doesn't recognise the app. That's normal for apps that aren't from the Play Store: tap **More details → Install anyway**.
 3. Open **Phone Guard** and tap **Allow** on each step of the checklist:
-   - **Usage access**: lets it see when Roblox opens.
+   - **Usage access**: lets it see when Roblox opens. If the switch is greyed out ("Controlled by Restricted Setting" / "App was denied access"), tap **Close**, go to **Settings → Apps → Phone Guard → ⋮ → Allow restricted settings**, confirm, then come back and turn it on.
    - **Appear on top**: shows the warning over Roblox.
    - **Notifications**: keeps it running in the background, with a quiet "Phone Guard is on" notification.
    - **Battery: unrestricted**: stops Samsung from putting it to sleep.
