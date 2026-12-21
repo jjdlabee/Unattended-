@@ -11,7 +11,6 @@
     <color name="red_dark">#960000</color>
 
     <string name="app_name">Phone Guard</string>
-    <string name="service_description">Phone Guard closes Roblox when it opens, shows a warning and alerts the owner. It only receives events from the Roblox app.</string>
 
     <style name="Theme.Guard" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/green</item>

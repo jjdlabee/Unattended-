@@ -1,14 +1,19 @@
 package com.unattended.guard
 
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.admin.DevicePolicyManager
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
-import android.view.View
+import android.view.LayoutInflater
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -24,18 +29,48 @@ class MainActivity : AppCompatActivity() {
 
     private lateinit var prefs: Prefs
 
+    /** One line of the setup checklist. */
+    private class Step(
+        val title: String,
+        val body: String,
+        val optional: Boolean,
+        val done: () -> Boolean,
+        val doneLabel: String?,
+        val onDone: (() -> Unit)?,
+        val allow: () -> Unit
+    )
+
+    private lateinit var steps: List<Step>
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         prefs = Prefs(this)
 
-        // Step 1: accessibility
-        findViewById<MaterialButton>(R.id.openAccessibility).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-        }
-        findViewById<MaterialButton>(R.id.openAppInfo).setOnClickListener {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        }
+        steps = listOf(
+            Step("Usage access", "Lets Phone Guard see when Roblox opens.", false,
+                { Guard.hasUsageAccess(this) }, null, null) {
+                open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")),
+                    Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+            },
+            Step("Appear on top", "Shows the warning over Roblox.", false,
+                { Guard.canShowOverApps(this) }, null, null) {
+                open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            },
+            Step("Notifications", "Lets Phone Guard keep running in the background.", false,
+                { Guard.canNotify(this) }, null, null) {
+                if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
+            },
+            Step("Battery: unrestricted", "Stops Samsung from putting Phone Guard to sleep.", false,
+                { Guard.ignoresBattery(this) }, null, null) { askBattery() },
+            Step("Lock the phone", "Optional. Locks the screen after the warning. Turn this off before uninstalling.", true,
+                { Guard.canLock(this) }, "Remove", { Guard.removeLock(this); refreshSoon() }) {
+                open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
+                    .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, Guard.admin(this))
+                    .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
+                        "Phone Guard only uses this to lock the screen after someone opens Roblox."))
+            }
+        )
 
         // Alerts
         val topicLayout = findViewById<TextInputLayout>(R.id.topicLayout)
@@ -60,7 +95,7 @@ class MainActivity : AppCompatActivity() {
             btn.isEnabled = false
             Ntfy.send(
                 prefs.topic, "Phone guard: test alert",
-                "Alerts from ${GuardService.deviceName(this)} are working. You'll get a ping here if someone opens Roblox.",
+                "Alerts from ${Guard.deviceName(this)} are working. You'll get a ping here if someone opens Roblox.",
                 "white_check_mark"
             ) { ok ->
                 btn.isEnabled = true
@@ -68,10 +103,13 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        // Switches
         findViewById<MaterialSwitch>(R.id.blockSwitch).apply {
             isChecked = prefs.blockOn
-            setOnCheckedChangeListener { _, on -> prefs.blockOn = on; refresh() }
+            setOnCheckedChangeListener { _, on ->
+                prefs.blockOn = on
+                if (on) Guard.start(this@MainActivity) else Guard.stop(this@MainActivity)
+                refresh()
+            }
         }
         findViewById<MaterialSwitch>(R.id.lockSwitch).apply {
             isChecked = prefs.lockAfter
@@ -86,24 +124,81 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        Guard.start(this)
+        refresh()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        Guard.start(this)
         refresh()
     }
 
     private fun refresh() {
-        val enabled = GuardService.isEnabled(this)
-        val active = enabled && prefs.blockOn
+        val ready = Guard.ready(this)
+        val active = ready && prefs.blockOn
 
         val status = findViewById<TextView>(R.id.statusChip)
-        status.text = if (active) "Protecting" else if (!enabled) "Needs setup" else "Paused"
-        val color = ContextCompat.getColor(this, if (active) R.color.green else if (!enabled) R.color.red else R.color.amber)
+        status.text = if (active) "Protecting" else if (!ready) "Needs setup" else "Paused"
+        val color = ContextCompat.getColor(this, if (active) R.color.green else if (!ready) R.color.red else R.color.amber)
         status.setTextColor(color)
         status.backgroundTintList = ColorStateList.valueOf(color).withAlpha(40)
 
-        findViewById<MaterialCardView>(R.id.setupCard).visibility = if (enabled) View.GONE else View.VISIBLE
+        // Checklist
+        val list = findViewById<LinearLayout>(R.id.stepList)
+        list.removeAllViews()
+        var allRequired = true
+        steps.forEachIndexed { i, s ->
+            val done = s.done()
+            if (!done && !s.optional) allRequired = false
+            val row = LayoutInflater.from(this).inflate(R.layout.row_step, list, false)
+            val icon = row.findViewById<TextView>(R.id.stepIcon)
+            val c = ContextCompat.getColor(this, if (done) R.color.green else if (s.optional) R.color.muted else R.color.red)
+            icon.text = if (done) "✓" else "${i + 1}"
+            icon.setTextColor(c)
+            icon.backgroundTintList = ColorStateList.valueOf(c).withAlpha(40)
+            row.findViewById<TextView>(R.id.stepTitle).text = s.title + if (s.optional) "  (optional)" else ""
+            row.findViewById<TextView>(R.id.stepBody).text = s.body
+            val btn = row.findViewById<MaterialButton>(R.id.stepButton)
+            when {
+                !done -> { btn.text = "Allow"; btn.isEnabled = true; btn.setOnClickListener { s.allow() } }
+                s.onDone != null -> { btn.text = s.doneLabel; btn.isEnabled = true; btn.setOnClickListener { s.onDone.invoke() } }
+                else -> { btn.text = "Done"; btn.isEnabled = false }
+            }
+            list.addView(row)
+        }
+        val card = findViewById<MaterialCardView>(R.id.setupCard)
+        card.strokeColor = ContextCompat.getColor(this, if (allRequired) R.color.border else R.color.red)
+        findViewById<TextView>(R.id.setupTitle).text = if (allRequired) "Setup" else "Set up protection"
+        findViewById<TextView>(R.id.setupHint).text = if (allRequired)
+            "All set. Phone Guard is watching for Roblox."
+        else
+            "Tap Allow on each step. Each one opens the right settings page: switch Phone Guard on there, then come back."
 
         val log = prefs.log
         findViewById<TextView>(R.id.logText).text =
             if (log.isEmpty()) "Nothing caught yet." else log.take(10).joinToString("\n")
+    }
+
+    private fun refreshSoon() = window.decorView.postDelayed({ refresh() }, 300)
+
+    private fun open(vararg intents: Intent) {
+        for (i in intents) {
+            try {
+                startActivity(i)
+                return
+            } catch (_: Exception) {
+            }
+        }
+        open(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+    }
+
+    @SuppressLint("BatteryLife")
+    private fun askBattery() {
+        open(
+            Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")),
+            Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+        )
     }
 
     private fun editWarning() {

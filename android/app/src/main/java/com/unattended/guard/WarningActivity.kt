@@ -34,7 +34,7 @@ class WarningActivity : AppCompatActivity() {
             override fun handleOnBackPressed() { /* ignored on purpose */ }
         })
 
-        val willLock = prefs.lockAfter && !preview
+        val willLock = prefs.lockAfter && !preview && Guard.canLock(this)
         timer = object : CountDownTimer(prefs.warningSeconds * 1000L, 250) {
             override fun onTick(ms: Long) {
                 val s = (ms / 1000) + 1
@@ -42,7 +42,8 @@ class WarningActivity : AppCompatActivity() {
             }
 
             override fun onFinish() {
-                if (willLock) GuardService.instance?.lockScreen()
+                if (!preview) Guard.goHome(this@WarningActivity)
+                if (willLock) Guard.lockNow(this@WarningActivity)
                 finishAndRemoveTask()
             }
         }.start()

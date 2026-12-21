@@ -65,14 +65,13 @@
                 android:textStyle="bold" />
         </LinearLayout>
 
-        <!-- Setup (hidden once the service is on) -->
+        <!-- Setup checklist -->
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/setupCard"
             style="@style/Card"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"
-            app:strokeColor="@color/red"
             app:strokeWidth="1dp">
 
             <LinearLayout
@@ -82,33 +81,21 @@
                 android:padding="20dp">
 
                 <TextView
+                    android:id="@+id/setupTitle"
                     style="@style/CardTitle"
-                    android:text="Turn on protection" />
+                    android:text="Set up protection" />
 
                 <TextView
+                    android:id="@+id/setupHint"
                     style="@style/CardBody"
-                    android:text="Phone Guard needs Accessibility access to see when Roblox opens. It only gets events from Roblox, nothing else.\n\n1. Tap Open settings.\n2. Samsung: Installed apps → Phone Guard → turn it on.\n3. If it's greyed out or says Restricted setting: tap App info, then ⋮ (top right) → Allow restricted settings, and try again." />
+                    android:text="Tap Allow on each step. Each one opens the right settings page: switch Phone Guard on there, then come back." />
 
                 <LinearLayout
+                    android:id="@+id/stepList"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="16dp"
-                    android:orientation="horizontal">
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/openAccessibility"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="Open settings" />
-
-                    <com.google.android.material.button.MaterialButton
-                        android:id="@+id/openAppInfo"
-                        style="@style/Widget.Material3.Button.TonalButton"
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:layout_marginStart="10dp"
-                        android:text="App info" />
-                </LinearLayout>
+                    android:layout_marginTop="8dp"
+                    android:orientation="vertical" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

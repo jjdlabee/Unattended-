@@ -26,12 +26,16 @@ PC Guard opens and shows your **alert code**. The Roblox block is already on and
 ### Android phone (Samsung and others)
 
 1. On the phone, download **[PhoneGuard.apk](https://github.com/jjdlabee/Unattended-/releases/latest/download/PhoneGuard.apk)** and open it.
-2. If asked, allow your browser or My Files to **install unknown apps**, then tap **Install**.
-3. Open **Phone Guard** and tap **Open settings**. On Samsung: **Installed apps → Phone Guard → On**.
-   - If the switch is greyed out or says *Restricted setting*: in Phone Guard tap **App info**, then **⋮ (top right) → Allow restricted settings**, and try again.
+2. If asked, allow your browser or My Files to **install unknown apps**, then tap **Install**. Play Protect may say it doesn't recognise the app. That's normal for apps that aren't from the Play Store: tap **More details → Install anyway**.
+3. Open **Phone Guard** and tap **Allow** on each step of the checklist:
+   - **Usage access**: lets it see when Roblox opens.
+   - **Appear on top**: shows the warning over Roblox.
+   - **Notifications**: keeps it running in the background, with a quiet "Phone Guard is on" notification.
+   - **Battery: unrestricted**: stops Samsung from putting it to sleep.
+   - **Lock the phone** (optional): lets it lock the screen after the warning. Turn this off in Phone Guard before you uninstall.
 4. The badge at the top turns green: **Protecting**.
 
-Phone Guard only gets events from the Roblox app (`com.roblox.client`). It can't see anything else on the phone.
+Phone Guard doesn't use Accessibility, SMS or notification access. Those are the permissions Play Protect blocks in apps installed outside the Play Store.
 
 ### Alerts on your phone
 
@@ -59,7 +63,7 @@ Keep the code private. Anyone who has it can read your alerts or send you fake o
 ## Limits
 
 - A locked device can only trigger this if someone unlocks it. If you get an alert while the device was locked, **change your PIN**.
-- On a PC, someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*). On a phone, someone can turn off the accessibility service in Settings.
+- On a PC, someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*). On a phone, someone who knows how can turn off Usage access in Settings.
 - The power button still works from the lock screen. Restarting the PC ends anything that was running.
 
 ## For developers
@@ -71,7 +75,7 @@ Keep the code private. Anyone who has it can read your alerts or send you fake o
 | `enable-autolock.ps1` | Auto-lock on (`-Minutes N`) or `-Off` |
 | `setup.ps1` | Windows installer (one-liner above, or run from a clone) |
 | `windows-app/` | PC Guard window (C#, .NET Framework 4, WinForms). `build.ps1` makes the .exe; `PCGuard.ps1` runs it without an .exe |
-| `android/` | Phone Guard (Kotlin, Material 3, minSdk 28) |
+| `android/` | Phone Guard (Kotlin, Material 3, minSdk 28). A foreground service polls UsageStatsManager for `com.roblox.client`; the warning is a full-screen activity started over it; locking uses a device-admin force-lock policy |
 | `.github/workflows/release.yml` | Builds the APK and .exe and publishes a release when a `v*` tag is pushed |
 
 The Windows files install to `%LOCALAPPDATA%\PCGuard`. `guard-config.json` there holds the alert code and warning text. See `guard-config.example.json`.
