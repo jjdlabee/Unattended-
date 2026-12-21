@@ -53,7 +53,7 @@ class Prefs(context: Context) {
 
     companion object {
         const val DEFAULT_WARNING =
-            "This is not your phone.\n\nDon't use it without permission.\n\nRoblox has been closed and the owner has been notified."
+            "This is not your phone.\n\nDon't use it without permission.\n\nRoblox has been blocked and the owner has been notified."
 
         fun validTopic(t: String) = Regex("^[A-Za-z0-9_-]{6,64}$").matches(t.trim())
 

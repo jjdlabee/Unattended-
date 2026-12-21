@@ -63,7 +63,7 @@ class MainActivity : AppCompatActivity() {
             },
             Step("Battery: unrestricted", "Stops Samsung from putting Phone Guard to sleep.", false,
                 { Guard.ignoresBattery(this) }, null, null) { askBattery() },
-            Step("Lock the phone", "Optional. Locks the screen after the warning. Turn this off before uninstalling.", true,
+            Step("Lock the phone", "Locks the screen after the warning. Turn this off before uninstalling.", true,
                 { Guard.canLock(this) }, "Remove", { Guard.removeLock(this); refreshSoon() }) {
                 open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, Guard.admin(this))

@@ -55,6 +55,7 @@ class MonitorService : Service() {
     private fun check() {
         val prefs = Prefs(this)
         if (!prefs.blockOn || !Guard.hasUsageAccess(this)) {
+            android.util.Log.i(Guard.TAG, "monitor stopping: blockOn=${prefs.blockOn} usage=${Guard.hasUsageAccess(this)}")
             stopSelf()
             return
         }
@@ -85,7 +86,12 @@ class MonitorService : Service() {
         } else {
             Guard.goHome(this)
         }
-        handler.postDelayed({ Guard.close(this, pkg) }, 800)
+        // Android 13 and older let us close Roblox once it has left the screen (Android 14+ only allows
+        // closing our own processes, so there Roblox is just covered, sent home and the phone locked).
+        val ws = prefs.warningSeconds * 1000L
+        for (delay in longArrayOf(800, ws + 2000, ws + 6000, ws + 15000)) {
+            handler.postDelayed({ Guard.close(this, pkg) }, delay)
+        }
         if (showing) return // reopened while the warning is up: covered again, no second alert
 
         lastCatch = now
@@ -94,7 +100,7 @@ class MonitorService : Service() {
         Ntfy.send(
             prefs.topic,
             "Phone guard: Roblox blocked",
-            "Roblox was opened on ${Guard.deviceName(this)} at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} and was closed." +
+            "Roblox was opened on ${Guard.deviceName(this)} at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} and was blocked." +
                 (if (locked) " The phone is now locked." else "") + "\nTimes today: ${prefs.catchesToday()}",
             "rotating_light"
         )
@@ -116,7 +122,7 @@ class MonitorService : Service() {
         val n: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Phone Guard is on")
-            .setContentText("Roblox will be closed if it's opened.")
+            .setContentText("Roblox will be blocked if it's opened.")
             .setContentIntent(open)
             .setOngoing(true)
             .build()

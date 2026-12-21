@@ -14,10 +14,12 @@ import android.os.Build
 import android.os.PowerManager
 import android.os.Process
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 /** Permission checks and actions shared by the screens and the monitor. */
 object Guard {
+    const val TAG = "PhoneGuard"
     val BLOCKED = setOf("com.roblox.client")
 
     fun hasUsageAccess(c: Context): Boolean {
@@ -49,10 +51,14 @@ object Guard {
     fun ready(c: Context) = hasUsageAccess(c) && canShowOverApps(c)
 
     fun start(c: Context) {
-        if (!Prefs(c).blockOn || !hasUsageAccess(c)) return
+        if (!Prefs(c).blockOn || !hasUsageAccess(c)) {
+            Log.i(TAG, "not starting: blockOn=${Prefs(c).blockOn} usage=${hasUsageAccess(c)}")
+            return
+        }
         try {
             ContextCompat.startForegroundService(c, Intent(c, MonitorService::class.java))
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w(TAG, "could not start monitor", e)
         }
     }
 
@@ -79,5 +85,8 @@ class AdminReceiver : DeviceAdminReceiver()
 
 /** Starts watching again after a restart or an app update. */
 class BootReceiver : BroadcastReceiver() {
-    override fun onReceive(context: Context, intent: Intent) = Guard.start(context)
+    override fun onReceive(context: Context, intent: Intent) {
+        Log.i(Guard.TAG, "received ${intent.action}")
+        Guard.start(context)
+    }
 }

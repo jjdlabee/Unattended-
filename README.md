@@ -4,7 +4,7 @@ Stops other people from playing Roblox on your PC or phone while you're away, an
 
 When someone opens Roblox:
 
-1. Roblox is closed straight away.
+1. Roblox is stopped straight away. On a PC it's closed. On a phone it's covered by the warning and sent off the screen, because Android 14 and later don't let one app close another.
 2. A full-screen red warning says it's not their device and the owner has been told.
 3. You get an alert on your phone through the free [ntfy](https://ntfy.sh) app: which device, what time, how many times today.
 4. The device locks.

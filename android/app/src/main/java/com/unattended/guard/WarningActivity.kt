@@ -42,7 +42,11 @@ class WarningActivity : AppCompatActivity() {
             }
 
             override fun onFinish() {
-                if (!preview) Guard.goHome(this@WarningActivity)
+                if (!preview) {
+                    Guard.goHome(this@WarningActivity)
+                    val app = applicationContext
+                    android.os.Handler(mainLooper).postDelayed({ Guard.BLOCKED.forEach { Guard.close(app, it) } }, 1500)
+                }
                 if (willLock) Guard.lockNow(this@WarningActivity)
                 finishAndRemoveTask()
             }

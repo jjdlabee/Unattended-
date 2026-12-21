@@ -73,7 +73,7 @@ jobs:
             PhoneGuard.apk
             PCGuard-Setup.exe
           body: |
-            **Android (Samsung and other phones):** download `PhoneGuard.apk` on the phone and open it.
+            **Android (Samsung and other phones):** download `PhoneGuard.apk` on the phone and open it. If Play Protect says it doesn't recognise the app, tap **More details → Install anyway**. Then open Phone Guard and tap **Allow** on each setup step.
             **Windows:** paste this into PowerShell:
             ```
             irm https://raw.githubusercontent.com/jjdlabee/Unattended-/main/setup.ps1 | iex
