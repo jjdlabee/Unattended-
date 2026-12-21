@@ -11,8 +11,8 @@ android {
         applicationId = "com.unattended.guard"
         minSdk = 28          // needed for the lock-screen action
         targetSdk = 34
-        versionCode = 2
-        versionName = "1.1"
+        versionCode = 3
+        versionName = "1.2"
     }
 
     // Release signing comes from environment variables (set by the GitHub workflow from repo secrets).

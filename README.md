@@ -65,6 +65,8 @@ Keep the code private. Anyone who has it can read your alerts or send you fake o
 - A locked device can only trigger this if someone unlocks it. If you get an alert while the device was locked, **change your PIN**.
 - On a PC, someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*). On a phone, someone who knows how can turn off Usage access in Settings.
 - The power button still works from the lock screen. Restarting the PC ends anything that was running.
+- If PC Guard can't close Roblox (for example, someone ran it as administrator), you get a **"Roblox could NOT be closed"** alert and the PC locks once. It won't keep locking you out. End Roblox in Task Manager.
+- Phone Guard pauses while the screen is off or locked, so it uses almost no battery then. While the phone is in use it checks every 1.5 seconds.
 
 ## For developers
 

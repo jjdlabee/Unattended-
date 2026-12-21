@@ -24,10 +24,18 @@ function Get-RobloxProcess {
     }
 }
 
-function Send-PhonePing([string]$body) {
+# A Roblox process that survived being closed (for example one run as administrator) is
+# remembered here, so it gets one alert and one lock instead of locking you out on every unlock.
+$ignored = @{}
+function Get-ProcKey($p) {
+    $start = try { $p.StartTime.Ticks } catch { '?' }
+    "{0}|{1}" -f $p.Id, $start
+}
+
+function Send-PhonePing([string]$body, [string]$title = 'PC guard: Roblox blocked') {
     try {
         Invoke-RestMethod -Method Post -Uri ("https://ntfy.sh/" + $cfg.ntfyTopic) -Body $body -TimeoutSec 10 -Headers @{
-            Title    = 'PC guard: Roblox blocked'
+            Title    = $title
             Priority = 'high'
             Tags     = 'rotating_light'
         } | Out-Null
@@ -67,17 +75,24 @@ function Show-Warning {
     $form.Dispose()
 }
 
-function Invoke-Catch([string[]]$names) {
+function Invoke-Catch([string[]]$names, [bool]$stuck = $false) {
     $when  = Get-Date
     $what  = ($names | Sort-Object -Unique) -join ', '
     $today = 1
     if (Test-Path $logPath) {
         $today += @(Select-String -Path $logPath -Pattern ("^{0:yyyy-MM-dd}.*CAUGHT" -f $when)).Count
     }
-    $body = "Roblox was opened on {3} at {0:h:mm tt} ({0:ddd d MMM}) and was closed. The PC is now locked.`nOpened: {1}`nTimes today: {2}" -f $when, $what, $today, $env:COMPUTERNAME
-    Write-GuardLog ("CAUGHT  opened: $what  (signed in as $env:USERNAME)")
+    if ($stuck) {
+        $title = 'PC guard: Roblox could NOT be closed'
+        $body  = "Roblox was opened on {3} at {0:h:mm tt} ({0:ddd d MMM}) but could not be closed (it may be running as administrator). The PC is locked once and won't lock again for this Roblox. End it in Task Manager.`nOpened: {1}`nTimes today: {2}" -f $when, $what, $today, $env:COMPUTERNAME
+        Write-GuardLog ("CAUGHT  opened: $what  (signed in as $env:USERNAME)  COULD NOT CLOSE")
+    } else {
+        $title = 'PC guard: Roblox blocked'
+        $body  = "Roblox was opened on {3} at {0:h:mm tt} ({0:ddd d MMM}) and was closed. The PC is now locked.`nOpened: {1}`nTimes today: {2}" -f $when, $what, $today, $env:COMPUTERNAME
+        Write-GuardLog ("CAUGHT  opened: $what  (signed in as $env:USERNAME)")
+    }
 
-    $sent = Send-PhonePing $body
+    $sent = Send-PhonePing $body $title
     Show-Warning
     if (-not $NoLock) { rundll32.exe user32.dll,LockWorkStation }
     Write-GuardLog ("Warning shown, PC locked, phone ping " + $(if ($sent) { 'sent' } else { 'FAILED' }))
@@ -94,14 +109,27 @@ $mutex = New-Object System.Threading.Mutex($true, 'Local\RobloxGuard', [ref]$cre
 if (-not $created) { return }
 
 Write-GuardLog 'Guard started'
+function Get-NewRoblox {
+    @(Get-RobloxProcess | Where-Object { -not $ignored.ContainsKey((Get-ProcKey $_)) })
+}
+
 while ($true) {
-    $procs = @(Get-RobloxProcess)
+    $all = @(Get-RobloxProcess)
+    # forget survivors that have since ended, so a later Roblox is caught normally
+    $live = @{}; foreach ($p in $all) { $live[(Get-ProcKey $p)] = $true }
+    foreach ($k in @($ignored.Keys)) { if (-not $live.ContainsKey($k)) { $ignored.Remove($k) } }
+
+    $procs = @(Get-NewRoblox)
     if ($procs.Count -gt 0) {
         $names = $procs | ForEach-Object { $_.ProcessName }
         $procs | Stop-Process -Force -ErrorAction SilentlyContinue
         Start-Sleep -Milliseconds 500
-        Get-RobloxProcess | Stop-Process -Force -ErrorAction SilentlyContinue  # catch relaunchers
-        Invoke-Catch $names
+        Get-NewRoblox | Stop-Process -Force -ErrorAction SilentlyContinue  # catch relaunchers
+        Start-Sleep -Milliseconds 1000
+        $left = @(Get-NewRoblox)                                            # did it really close?
+        foreach ($p in $left) { $ignored[(Get-ProcKey $p)] = $true }
+        if ($left.Count -gt 0) { Write-GuardLog ("Could not close: " + (($left | ForEach-Object { "$($_.ProcessName) ($($_.Id))" }) -join ', ')) }
+        Invoke-Catch $names ($left.Count -gt 0)
     }
     Start-Sleep -Seconds 2
 }
