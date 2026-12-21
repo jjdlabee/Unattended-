@@ -791,7 +791,7 @@ namespace PCGuard
                 f.BackColor = Theme.Bg; f.ForeColor = Theme.Text;
                 f.Font = new Font("Segoe UI", 9.5f);
                 f.AutoScaleMode = AutoScaleMode.None;
-                f.ClientSize = new Size(S(540), S(640));
+                f.ClientSize = new Size(S(540), S(668));
                 var small = new Font("Segoe UI", 9f);
 
                 Func<string, Font, Color, int, int, int, int, Label> L = (t, font, c, x, y, w, h) =>
@@ -863,10 +863,10 @@ namespace PCGuard
                 f.Controls.Add(resetMsg);
 
                 f.Controls.Add(L("Always allowed, so you can't lock yourself out: Windows, Task Manager, Settings, PowerShell, PC Guard and Claude. Locked out anyway? Press Win+R and type  pcguard-reset",
-                    small, Theme.Muted, S(20), S(556), S(500), S(36)));
+                    small, Theme.Muted, S(20), S(556), S(500), S(56)));
 
-                var ok = Btn(firstRun ? "Save and start blocking" : "Save", Theme.Green, firstRun ? S(300) : S(328), S(596), firstRun ? S(220) : S(92), S);
-                var cancel = Btn(firstRun ? "Skip" : "Cancel", Theme.Off, firstRun ? S(200) : S(428), S(596), S(92), S);
+                var ok = Btn(firstRun ? "Save and start blocking" : "Save", Theme.Green, firstRun ? S(300) : S(328), S(620), firstRun ? S(220) : S(92), S);
+                var cancel = Btn(firstRun ? "Skip" : "Cancel", Theme.Off, firstRun ? S(200) : S(428), S(620), S(92), S);
                 cancel.DialogResult = DialogResult.Cancel;
                 bool saved = false;
                 ok.Click += delegate
