@@ -37,6 +37,7 @@ class MainActivity : AppCompatActivity() {
         val done: () -> Boolean,
         val doneLabel: String?,
         val onDone: (() -> Unit)?,
+        val allowLabel: String = "Allow",
         val allow: () -> Unit
     )
 
@@ -48,12 +49,14 @@ class MainActivity : AppCompatActivity() {
         prefs = Prefs(this)
 
         steps = listOf(
-            Step("Usage access", "Lets Phone Guard see when Roblox opens.", false,
+            Step("Choose what to block", "Roblox is on the list. Add other apps, or block all games.", false,
+                { prefs.appsChosen }, "Change", { chooseApps() }, "Choose") { chooseApps(setup = true) },
+            Step("Usage access", "Lets Phone Guard see when a blocked app opens.", false,
                 { Guard.hasUsageAccess(this) }, null, null) {
                 open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:$packageName")),
                     Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
             },
-            Step("Appear on top", "Shows the warning over Roblox.", false,
+            Step("Appear on top", "Shows the warning over the blocked app.", false,
                 { Guard.canShowOverApps(this) }, null, null) {
                 open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
             },
@@ -68,7 +71,7 @@ class MainActivity : AppCompatActivity() {
                 open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, Guard.admin(this))
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                        "Phone Guard only uses this to lock the screen after someone opens Roblox."))
+                        "Phone Guard only uses this to lock the screen after someone opens a blocked app."))
             }
         )
 
@@ -95,7 +98,7 @@ class MainActivity : AppCompatActivity() {
             btn.isEnabled = false
             Ntfy.send(
                 prefs.topic, "Phone guard: test alert",
-                "Alerts from ${Guard.deviceName(this)} are working. You'll get a ping here if someone opens Roblox.",
+                "Alerts from ${Guard.deviceName(this)} are working. You'll get a ping here if someone opens a blocked app.",
                 "white_check_mark"
             ) { ok ->
                 btn.isEnabled = true
@@ -120,6 +123,7 @@ class MainActivity : AppCompatActivity() {
             startActivity(Intent(this, WarningActivity::class.java).putExtra(WarningActivity.EXTRA_PREVIEW, true))
         }
         findViewById<MaterialButton>(R.id.editWarning).setOnClickListener { editWarning() }
+        findViewById<MaterialButton>(R.id.chooseApps).setOnClickListener { chooseApps() }
     }
 
     override fun onResume() {
@@ -161,7 +165,7 @@ class MainActivity : AppCompatActivity() {
             row.findViewById<TextView>(R.id.stepBody).text = s.body
             val btn = row.findViewById<MaterialButton>(R.id.stepButton)
             when {
-                !done -> { btn.text = "Allow"; btn.isEnabled = true; btn.setOnClickListener { s.allow() } }
+                !done -> { btn.text = s.allowLabel; btn.isEnabled = true; btn.setOnClickListener { s.allow() } }
                 s.onDone != null -> { btn.text = s.doneLabel; btn.isEnabled = true; btn.setOnClickListener { s.onDone.invoke() } }
                 else -> { btn.text = "Done"; btn.isEnabled = false }
             }
@@ -171,13 +175,22 @@ class MainActivity : AppCompatActivity() {
         card.strokeColor = ContextCompat.getColor(this, if (allRequired) R.color.border else R.color.red)
         findViewById<TextView>(R.id.setupTitle).text = if (allRequired) "Setup" else "Set up protection"
         findViewById<TextView>(R.id.setupHint).text = if (allRequired)
-            "All set. Phone Guard is watching for Roblox."
+            "All set. Phone Guard is watching for blocked apps."
         else
-            "Tap Allow on each step. Each one opens the right settings page: switch Phone Guard on there, then come back."
+            "Tap the button on each step. Most open a settings page: switch Phone Guard on there, then come back."
+
+        val names = prefs.blocked.map { Guard.label(this, it) }.sorted().toMutableList()
+        if (prefs.allGames) names.add("all games")
+        findViewById<TextView>(R.id.blockSummary).text =
+            if (names.isEmpty()) "Nothing chosen. Tap Choose apps." else "Blocking: " + names.joinToString(", ")
 
         val log = prefs.log
         findViewById<TextView>(R.id.logText).text =
             if (log.isEmpty()) "Nothing caught yet." else log.take(10).joinToString("\n")
+    }
+
+    private fun chooseApps(setup: Boolean = false) {
+        startActivity(Intent(this, AppPickerActivity::class.java).putExtra(AppPickerActivity.EXTRA_SETUP, setup))
     }
 
     private fun refreshSoon() = window.decorView.postDelayed({ refresh() }, 300)
@@ -210,6 +223,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(48, 16, 48, 0)
             addView(input)
         }
+        box.helperText = "{app} is replaced by the name of the app that was opened."
         AlertDialog.Builder(this)
             .setTitle("Warning message")
             .setView(box)

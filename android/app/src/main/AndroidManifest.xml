@@ -15,6 +15,18 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+    <!-- See launchable apps (to pick what to block), without the broad QUERY_ALL_PACKAGES permission -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.HOME" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
@@ -33,6 +45,11 @@
         </activity>
 
         <activity
+            android:name=".AppPickerActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".WarningActivity"
             android:exported="false"
             android:excludeFromRecents="true"
@@ -46,7 +63,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Watches for the Roblox app opening, as set up by the phone's owner, so it can be closed" />
+                android:value="Watches for apps the phone's owner chose to block (such as Roblox) opening, so a warning can cover them" />
         </service>
 
         <receiver
@@ -55,6 +72,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Emergency reset: dial *#*#4357#*#*, or send com.unattended.guard.RESET with adb -->
+        <receiver
+            android:name=".ResetReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SECRET_CODE" />
+                <action android:name="android.telephony.action.SECRET_CODE" />
+                <data android:scheme="android_secret_code" android:host="4357" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="com.unattended.guard.RESET" />
             </intent-filter>
         </receiver>
 

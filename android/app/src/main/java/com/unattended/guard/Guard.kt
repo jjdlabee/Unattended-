@@ -9,6 +9,7 @@ import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
@@ -20,7 +21,55 @@ import androidx.core.content.ContextCompat
 /** Permission checks and actions shared by the screens and the monitor. */
 object Guard {
     const val TAG = "PhoneGuard"
-    val BLOCKED = setOf("com.roblox.client")
+
+    /** Never blocked, whatever the list says: so you can always get back in and fix things. */
+    private val ALWAYS_ALLOWED = setOf(
+        "com.android.settings", "com.android.systemui", "com.android.phone", "com.android.server.telecom",
+        "com.android.dialer", "com.google.android.dialer", "com.samsung.android.dialer", "com.samsung.android.app.telephonyui",
+        "com.android.emergency", "com.samsung.android.emergency", "com.google.android.apps.safetyhub",
+        "com.android.packageinstaller", "com.google.android.packageinstaller", "com.google.android.permissioncontroller",
+        "com.android.permissioncontroller", "com.sec.android.app.launcher", "com.google.android.apps.nexuslauncher",
+        "io.heckel.ntfy", "com.anthropic.claude"
+    )
+
+    fun isProtected(c: Context, pkg: String): Boolean {
+        if (pkg == c.packageName || pkg in ALWAYS_ALLOWED) return true
+        val pm = c.packageManager
+        val home = pm.resolveActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY)
+        if (home?.activityInfo?.packageName == pkg) return true
+        val dialer = try { (c.getSystemService(Context.TELECOM_SERVICE) as android.telecom.TelecomManager).defaultDialerPackage } catch (_: Exception) { null }
+        return dialer == pkg
+    }
+
+    private val labels = HashMap<String, String>()
+    private val games = HashMap<String, Boolean>()
+
+    fun label(c: Context, pkg: String): String = labels.getOrPut(pkg) {
+        try {
+            val pm = c.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+        } catch (_: Exception) {
+            if (pkg == Prefs.ROBLOX) "Roblox" else pkg
+        }
+    }
+
+    fun isGame(c: Context, pkg: String): Boolean = games.getOrPut(pkg) {
+        try {
+            val ai = c.packageManager.getApplicationInfo(pkg, 0)
+            @Suppress("DEPRECATION")
+            (Build.VERSION.SDK_INT >= 26 && ai.category == ApplicationInfo.CATEGORY_GAME) ||
+                (ai.flags and ApplicationInfo.FLAG_IS_GAME) != 0
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** The app's name if it's blocked, otherwise null. */
+    fun blockedName(c: Context, prefs: Prefs, pkg: String): String? {
+        if (isProtected(c, pkg)) return null
+        if (pkg in prefs.blocked || (prefs.allGames && isGame(c, pkg))) return label(c, pkg)
+        return null
+    }
 
     fun hasUsageAccess(c: Context): Boolean {
         val ops = c.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
@@ -78,6 +127,44 @@ object Guard {
     fun deviceName(c: Context): String =
         Settings.Global.getString(c.contentResolver, "device_name")?.takeIf { it.isNotBlank() }
             ?: "${Build.MANUFACTURER} ${Build.MODEL}"
+}
+
+/**
+ * Emergency reset, for when the wrong app was blocked:
+ *  - dial  *#*#4357#*#*  (H-E-L-P) in the Phone app, or
+ *  - adb shell am broadcast -a com.unattended.guard.RESET -p com.unattended.guard            (list back to Roblox)
+ *  - adb shell am broadcast -a com.unattended.guard.RESET -p com.unattended.guard --ez off true  (block off)
+ */
+class ResetReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        // the Phone app sends the code several times at once: act on it once
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (now - lastReset < 3000) return
+        lastReset = now
+        val prefs = Prefs(context)
+        val off = intent.getBooleanExtra("off", false)
+        Log.i(TAG_RESET, "reset (${intent.action}) off=$off")
+        val msg = if (off) {
+            prefs.blockOn = false
+            prefs.addLog("App block turned off (emergency reset)")
+            Guard.stop(context)
+            "Phone Guard: app block turned off"
+        } else {
+            prefs.resetBlockList()
+            "Phone Guard reset: only Roblox is blocked now"
+        }
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
+        try {
+            context.startActivity(Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP))
+        } catch (_: Exception) {
+        }
+    }
+
+    companion object {
+        private const val TAG_RESET = "PhoneGuard"
+        private var lastReset = 0L
+    }
 }
 
 /** Lets the app lock the screen (only the force-lock policy). */

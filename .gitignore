@@ -9,3 +9,7 @@ guard-log.txt
 
 # Build output
 windows-app/dist/
+
+# Your block list (made by the guard; edit it in PC Guard)
+block-list.txt
+block-list.backup.txt

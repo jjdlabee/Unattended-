@@ -16,6 +16,7 @@ $cscArgs = @(
     "/resource:$(Join-Path $root 'roblox-guard.ps1'),roblox-guard.ps1",
     "/resource:$(Join-Path $root 'install-guard.ps1'),install-guard.ps1",
     "/resource:$(Join-Path $root 'enable-autolock.ps1'),enable-autolock.ps1",
+    "/resource:$(Join-Path $root 'reset-guard.ps1'),reset-guard.ps1",
     (Join-Path $here 'PCGuard.cs')
 )
 & $csc @cscArgs

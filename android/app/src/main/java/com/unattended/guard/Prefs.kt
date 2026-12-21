@@ -22,9 +22,37 @@ class Prefs(context: Context) {
         get() = p.getInt("warningSeconds", 10)
         set(v) = p.edit().putInt("warningSeconds", v).apply()
 
+    /** The warning message; {app} stands for the name of the app that was opened. */
     var warningText: String
-        get() = p.getString("warningText", null) ?: DEFAULT_WARNING
+        get() {
+            val t = p.getString("warningText", null) ?: return DEFAULT_WARNING
+            return if (t.contains("{app}")) t else t.replace("Roblox", "{app}") // saved by an older version
+        }
         set(v) = p.edit().putString("warningText", v).apply()
+
+    fun warningFor(app: String) = warningText.replace("{app}", app)
+
+    /** Package names of the apps to block. Roblox to start with. */
+    var blocked: Set<String>
+        get() = p.getStringSet("blocked", null)?.toSet() ?: setOf(ROBLOX)
+        set(v) = p.edit().putStringSet("blocked", v.toSet()).apply()
+
+    /** Also block every app Android lists as a game. */
+    var allGames: Boolean
+        get() = p.getBoolean("allGames", false)
+        set(v) = p.edit().putBoolean("allGames", v).apply()
+
+    /** The owner has looked at the block list (first setup step). */
+    var appsChosen: Boolean
+        get() = p.getBoolean("appsChosen", false)
+        set(v) = p.edit().putBoolean("appsChosen", v).apply()
+
+    /** Emergency reset: back to just Roblox, games off. */
+    fun resetBlockList() {
+        blocked = setOf(ROBLOX)
+        allGames = false
+        addLog("Block list reset (only Roblox)")
+    }
 
     /** The ntfy topic. A private random one is made the first time. */
     var topic: String
@@ -48,12 +76,13 @@ class Prefs(context: Context) {
 
     fun catchesToday(): Int {
         val today = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date())
-        return log.count { it.startsWith(today) && it.contains("Roblox blocked") }
+        return log.count { it.startsWith(today) && it.endsWith(" blocked") }
     }
 
     companion object {
+        const val ROBLOX = "com.roblox.client"
         const val DEFAULT_WARNING =
-            "This is not your phone.\n\nDon't use it without permission.\n\nRoblox has been blocked and the owner has been notified."
+            "{app} isn't allowed to be played on this phone.\n\nDon't use it without permission.\n\nIt has been blocked and the owner has been notified."
 
         fun validTopic(t: String) = Regex("^[A-Za-z0-9_-]{6,64}$").matches(t.trim())
 

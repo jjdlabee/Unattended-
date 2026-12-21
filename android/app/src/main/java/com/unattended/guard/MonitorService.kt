@@ -23,10 +23,11 @@ import java.util.Date
 
 /**
  * Runs in the background (with a quiet notification) and, while the phone is unlocked and in use,
- * checks every 1.5 seconds, using Usage access, whether Roblox has come to the screen. If it has:
- * the warning goes over it, Roblox is closed, the owner gets an alert, and the phone locks.
+ * checks every 1.5 seconds, using Usage access, whether a blocked app (Roblox, others on the list, or
+ * any game if "Block all games" is on) has come to the screen. If it has: the warning goes over it,
+ * the app is closed where Android allows, the owner gets an alert, and the phone locks.
  *
- * To save battery it does nothing at all while the screen is off or on the lock screen (Roblox can't
+ * To save battery it does nothing at all while the screen is off or on the lock screen (nothing can
  * be played then): it sleeps until Android says the phone was unlocked, then catches up at once.
  */
 class MonitorService : Service() {
@@ -114,30 +115,36 @@ class MonitorService : Service() {
         val events = usm.queryEvents(lastSeen - 1000, now + 1000)
         val e = UsageEvents.Event()
         var opened: String? = null
+        var name: String? = null
         while (events.hasNextEvent()) {
             events.getNextEvent(e)
             if (e.timeStamp <= lastSeen) continue
             // ACTIVITY_RESUMED (API 29+) has the same value as the older MOVE_TO_FOREGROUND
-            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED && e.packageName in Guard.BLOCKED) opened = e.packageName
+            if (e.eventType == UsageEvents.Event.ACTIVITY_RESUMED) {
+                val blocked = Guard.blockedName(this, prefs, e.packageName)
+                if (blocked != null) { opened = e.packageName; name = blocked }
+            }
             lastSeen = maxOf(lastSeen, e.timeStamp)
         }
-        if (opened != null) onCaught(prefs, opened)
+        if (opened != null && name != null) onCaught(prefs, opened, name)
     }
 
-    private fun onCaught(prefs: Prefs, pkg: String) {
+    private fun onCaught(prefs: Prefs, pkg: String, app: String) {
         val now = System.currentTimeMillis()
         val showing = now - lastCatch < (prefs.warningSeconds + 3) * 1000L
 
         if (Guard.canShowOverApps(this)) {
             startActivity(
                 Intent(this, WarningActivity::class.java)
+                    .putExtra(WarningActivity.EXTRA_APP, app)
+                    .putExtra(WarningActivity.EXTRA_PACKAGE, pkg)
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
             )
         } else {
             Guard.goHome(this)
         }
-        // Android 13 and older let us close Roblox once it has left the screen (Android 14+ only allows
-        // closing our own processes, so there Roblox is just covered, sent home and the phone locked).
+        // Android 13 and older let us close the app once it has left the screen (Android 14+ only allows
+        // closing our own processes, so there it is just covered, sent home and the phone locked).
         val ws = prefs.warningSeconds * 1000L
         for (delay in longArrayOf(800, ws + 2000, ws + 6000, ws + 15000)) {
             handler.postDelayed({ Guard.close(this, pkg) }, delay)
@@ -145,12 +152,12 @@ class MonitorService : Service() {
         if (showing) return // reopened while the warning is up: covered again, no second alert
 
         lastCatch = now
-        prefs.addLog("Roblox blocked")
+        prefs.addLog("$app blocked")
         val locked = prefs.lockAfter && Guard.canLock(this)
         Ntfy.send(
             prefs.topic,
-            "Phone guard: Roblox blocked",
-            "Roblox was opened on ${Guard.deviceName(this)} at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} and was blocked." +
+            "Phone guard: $app blocked",
+            "$app was opened on ${Guard.deviceName(this)} at ${DateFormat.getTimeInstance(DateFormat.SHORT).format(Date())} and was blocked." +
                 (if (locked) " The phone is now locked." else "") + "\nTimes today: ${prefs.catchesToday()}",
             "rotating_light"
         )
@@ -172,7 +179,7 @@ class MonitorService : Service() {
         val n: Notification = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notify)
             .setContentTitle("Phone Guard is on")
-            .setContentText("Roblox will be blocked if it's opened.")
+            .setContentText("Blocked apps are covered as soon as they open.")
             .setContentIntent(open)
             .setOngoing(true)
             .build()

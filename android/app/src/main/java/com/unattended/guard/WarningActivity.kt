@@ -27,7 +27,9 @@ class WarningActivity : AppCompatActivity() {
 
         val prefs = Prefs(this)
         val preview = intent.getBooleanExtra(EXTRA_PREVIEW, false)
-        findViewById<TextView>(R.id.warningText).text = prefs.warningText
+        val app = intent.getStringExtra(EXTRA_APP) ?: (if (preview) "Roblox" else "This app")
+        val pkg = intent.getStringExtra(EXTRA_PACKAGE)
+        findViewById<TextView>(R.id.warningText).text = prefs.warningFor(app)
         val countdown = findViewById<TextView>(R.id.countdown)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
@@ -44,8 +46,10 @@ class WarningActivity : AppCompatActivity() {
             override fun onFinish() {
                 if (!preview) {
                     Guard.goHome(this@WarningActivity)
-                    val app = applicationContext
-                    android.os.Handler(mainLooper).postDelayed({ Guard.BLOCKED.forEach { Guard.close(app, it) } }, 1500)
+                    if (pkg != null) {
+                        val ctx = applicationContext
+                        android.os.Handler(mainLooper).postDelayed({ Guard.close(ctx, pkg) }, 1500)
+                    }
                 }
                 if (willLock) Guard.lockNow(this@WarningActivity)
                 finishAndRemoveTask()
@@ -60,5 +64,7 @@ class WarningActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_PREVIEW = "preview"
+        const val EXTRA_APP = "app"
+        const val EXTRA_PACKAGE = "package"
     }
 }

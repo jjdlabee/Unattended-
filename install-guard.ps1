@@ -1,6 +1,6 @@
-# Installs the Roblox guard so it starts hidden every time you sign in, and starts it now.
-# Also creates guard-config.json (with a new private ntfy topic) if missing,
-# and the four on/off shortcuts in this folder.
+﻿# Installs the PC Guard app block (roblox-guard.ps1) so it starts hidden every time you sign in,
+# and starts it now. Also creates guard-config.json (with a new private ntfy topic) if missing,
+# the four on/off shortcuts in this folder, and the emergency command  pcguard-reset  (Win+R).
 #   -Uninstall   remove it from startup and stop it
 #   -Popup       show a confirmation box (used by the shortcuts)
 param([switch]$Uninstall, [switch]$Popup)
@@ -8,7 +8,7 @@ param([switch]$Uninstall, [switch]$Popup)
 function Show-Done([string]$msg) {
     if ($Popup) {
         Add-Type -AssemblyName System.Windows.Forms
-        [void][System.Windows.Forms.MessageBox]::Show($msg, 'Roblox block')
+        [void][System.Windows.Forms.MessageBox]::Show($msg, 'PC Guard')
     }
 }
 
@@ -26,8 +26,8 @@ function Stop-Guard {
 if ($Uninstall) {
     Stop-Guard
     Remove-Item $shortcut -ErrorAction SilentlyContinue
-    'Roblox guard removed from startup and stopped.'
-    Show-Done 'Roblox block is OFF. Roblox can run normally.'
+    'App block removed from startup and stopped.'
+    Show-Done 'App block is OFF. Blocked apps can run normally.'
     return
 }
 
@@ -37,7 +37,8 @@ if (-not (Test-Path $cfgPath)) {
     [ordered]@{
         ntfyTopic      = $topic
         warningSeconds = 12
-        warningText    = "This is not your PC.`n`nDon't use it without permission.`n`nRoblox has been closed and the owner has been notified."
+        warningText    = "{app} isn't allowed to be played on this PC.`n`nDon't use it without permission.`n`nIt has been closed and the owner has been notified."
+        blockAllGames  = $false
     } | ConvertTo-Json | Set-Content -Path $cfgPath -Encoding UTF8
 }
 
@@ -45,11 +46,12 @@ $ws = New-Object -ComObject WScript.Shell
 
 # On/off shortcuts in this folder (rebuilt each install so they match this PC's path)
 $folderShortcuts = @(
-    @{ Name = 'Roblox Block - ON';  Script = 'install-guard.ps1';   Args = '-Popup';            Icon = 'imageres.dll,101' }
-    @{ Name = 'Roblox Block - OFF'; Script = 'install-guard.ps1';   Args = '-Uninstall -Popup'; Icon = 'imageres.dll,100' }
+    @{ Name = 'App Block - ON';     Script = 'install-guard.ps1';   Args = '-Popup';            Icon = 'imageres.dll,101' }
+    @{ Name = 'App Block - OFF';    Script = 'install-guard.ps1';   Args = '-Uninstall -Popup'; Icon = 'imageres.dll,100' }
     @{ Name = 'Auto-Lock - ON';     Script = 'enable-autolock.ps1'; Args = '-Popup';            Icon = 'imageres.dll,54'  }
     @{ Name = 'Auto-Lock - OFF';    Script = 'enable-autolock.ps1'; Args = '-Off -Popup';       Icon = 'imageres.dll,55'  }
 )
+Remove-Item (Join-Path $here 'Roblox Block - O*.lnk') -ErrorAction SilentlyContinue   # old names
 foreach ($s in $folderShortcuts) {
     $l = $ws.CreateShortcut((Join-Path $here ($s.Name + '.lnk')))
     $l.TargetPath       = 'C:\Windows\System32\conhost.exe'
@@ -57,6 +59,13 @@ foreach ($s in $folderShortcuts) {
     $l.WorkingDirectory = $here
     $l.IconLocation     = 'C:\Windows\System32\' + $s.Icon
     $l.Save()
+}
+
+# Emergency command: Win+R -> pcguard-reset  (WindowsApps is on every user's PATH)
+$apps = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps'
+if (Test-Path $apps) {
+    Set-Content -Path (Join-Path $apps 'pcguard-reset.cmd') -Encoding ASCII -Value (
+        "@echo off`r`npowershell.exe -NoProfile -ExecutionPolicy Bypass -File `"" + (Join-Path $here 'reset-guard.ps1') + "`" %*`r`n")
 }
 
 # Startup shortcut so the guard runs at every sign-in
@@ -73,11 +82,12 @@ Start-Process -FilePath 'C:\Windows\System32\conhost.exe' -ArgumentList $launchA
 
 $topic = (Get-Content $cfgPath -Raw | ConvertFrom-Json).ntfyTopic
 ''
-'Roblox guard installed and running. It will start automatically when you sign in.'
+'App block installed and running. It will start automatically when you sign in.'
+"Locked out or blocked the wrong thing? Press Win+R and type: pcguard-reset"
 "Startup shortcut: $shortcut"
 "On/off shortcuts created in: $here"
 ''
 "Phone setup: install the 'ntfy' app, tap +, and subscribe to this topic:"
 "    $topic"
 "(server: ntfy.sh). Keep the topic name private: anyone who knows it can read the alerts."
-Show-Done 'Roblox block is ON. Roblox will be closed, your phone pinged, and the PC locked.'
+Show-Done 'App block is ON. Blocked apps will be closed, your phone pinged, and the PC locked.'

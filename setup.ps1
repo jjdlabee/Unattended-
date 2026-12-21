@@ -6,12 +6,12 @@
 # Or, from a copy of this repo:  powershell -ExecutionPolicy Bypass -File .\setup.ps1
 #
 # Installs to %LOCALAPPDATA%\PCGuard, adds "PC Guard" to the Start menu and desktop,
-# then opens PC Guard, which turns the Roblox block on and shows your phone alert code.
+# then opens PC Guard, which asks what to block, turns the block on and shows your phone alert code.
 
 $ErrorActionPreference = 'Stop'
 $repoRaw = 'https://raw.githubusercontent.com/jjdlabee/Unattended-/main'
 $dir     = Join-Path $env:LOCALAPPDATA 'PCGuard'
-$files   = 'roblox-guard.ps1', 'install-guard.ps1', 'enable-autolock.ps1', 'windows-app/PCGuard.cs', 'windows-app/PCGuard.ps1'
+$files   = 'roblox-guard.ps1', 'install-guard.ps1', 'enable-autolock.ps1', 'reset-guard.ps1', 'windows-app/PCGuard.cs', 'windows-app/PCGuard.ps1'
 
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 New-Item -ItemType Directory -Force $dir | Out-Null

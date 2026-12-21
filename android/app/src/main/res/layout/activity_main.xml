@@ -46,7 +46,7 @@
                 <TextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="Keeps Roblox off your phone."
+                    android:text="Keeps blocked apps off your phone."
                     android:textColor="@color/muted"
                     android:textSize="14sp" />
             </LinearLayout>
@@ -182,15 +182,29 @@
                     android:id="@+id/blockSwitch"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="Roblox block"
+                    android:text="App block"
                     android:textColor="@color/text"
                     android:textSize="18sp"
                     android:textStyle="bold" />
 
                 <TextView
+                    android:id="@+id/blockSummary"
                     style="@style/CardBody"
                     android:layout_marginTop="2dp"
-                    android:text="Closes Roblox as soon as it opens, shows a warning and sends you an alert." />
+                    android:text="Blocking: Roblox" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/chooseApps"
+                    style="@style/Widget.Material3.Button"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="Choose apps" />
+
+                <TextView
+                    style="@style/CardBody"
+                    android:layout_marginTop="8dp"
+                    android:text="Blocked the wrong app? Dial *#*#4357#*#* in the Phone app to reset the list to just Roblox. Settings, Phone, your home screen and Phone Guard can never be blocked." />
 
                 <View
                     android:layout_width="match_parent"

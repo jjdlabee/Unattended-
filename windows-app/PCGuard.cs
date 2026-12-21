@@ -3,6 +3,8 @@
 // The three guard scripts are embedded as resources and installed to %LOCALAPPDATA%\PCGuard.
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -18,9 +20,9 @@ using Microsoft.Win32;
 
 [assembly: AssemblyTitle("PC Guard")]
 [assembly: AssemblyProduct("PC Guard")]
-[assembly: AssemblyDescription("Keeps your PC on and Roblox off")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyDescription("Keeps your PC on and blocked games off")]
+[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyFileVersion("1.3.0.0")]
 
 namespace PCGuard
 {
@@ -53,10 +55,11 @@ namespace PCGuard
     {
         public static readonly string Dir = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PCGuard");
-        static readonly string[] Scripts = { "roblox-guard.ps1", "install-guard.ps1", "enable-autolock.ps1" };
+        static readonly string[] Scripts = { "roblox-guard.ps1", "install-guard.ps1", "enable-autolock.ps1", "reset-guard.ps1" };
 
         public static string ConfigPath { get { return Path.Combine(Dir, "guard-config.json"); } }
         public static string LogPath { get { return Path.Combine(Dir, "guard-log.txt"); } }
+        public static string ListPath { get { return Path.Combine(Dir, "block-list.txt"); } }
         public static string ExePath { get { return Path.Combine(Dir, "PCGuard.exe"); } }
         public static string StartupLink
         {
@@ -137,6 +140,7 @@ namespace PCGuard
             RunScript("install-guard.ps1", "-Uninstall");
             RunScript("enable-autolock.ps1", "-Off");
             foreach (var link in AppLinks) { try { File.Delete(link); } catch { } }
+            try { File.Delete(ResetCommand); } catch { }
             // Delete the install folder once this program has closed
             var psi = new ProcessStartInfo("cmd.exe",
                 "/c ping 127.0.0.1 -n 3 > nul & rmdir /s /q \"" + Dir + "\"");
@@ -202,7 +206,112 @@ namespace PCGuard
                 wc.Headers["Tags"] = "white_check_mark";
                 wc.Encoding = Encoding.UTF8;
                 wc.UploadString("https://ntfy.sh/" + topic,
-                    "Alerts from " + Environment.MachineName + " are working. You'll get a ping here if someone opens Roblox.");
+                    "Alerts from " + Environment.MachineName + " are working. You'll get a ping here if someone opens a blocked app.");
+            }
+        }
+
+        // Replaces (or adds) one top-level value in guard-config.json. jsonValue is raw JSON: "text", true, 12
+        static void SetConfigValue(string key, string jsonValue)
+        {
+            string text = File.ReadAllText(ConfigPath);
+            var rx = new Regex("(\"" + key + "\"\\s*:\\s*)(\"(?:[^\"\\\\]|\\\\.)*\"|true|false|-?\\d+)");
+            if (rx.IsMatch(text)) text = rx.Replace(text, m => m.Groups[1].Value + jsonValue, 1);
+            else
+            {
+                int end = text.LastIndexOf('}');
+                text = text.Substring(0, end).TrimEnd() + ",\r\n    \"" + key + "\":  " + jsonValue + "\r\n}\r\n";
+            }
+            File.WriteAllText(ConfigPath, text, new UTF8Encoding(true));
+        }
+
+        public static bool ReadAllGames()
+        {
+            if (!HasConfig) return false;
+            return Regex.IsMatch(File.ReadAllText(ConfigPath), "\"blockAllGames\"\\s*:\\s*true");
+        }
+
+        public static void WriteAllGames(bool on) { SetConfigValue("blockAllGames", on ? "true" : "false"); }
+
+        public const string DefaultWarning =
+            "{app} isn't allowed to be played on this PC.\n\nDon't use it without permission.\n\nIt has been closed and the owner has been notified.";
+
+        public static string ReadWarning()
+        {
+            if (!HasConfig) return DefaultWarning;
+            var m = Regex.Match(File.ReadAllText(ConfigPath), "\"warningText\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            if (!m.Success) return DefaultWarning;
+            string t = Regex.Unescape(m.Groups[1].Value);
+            if (!t.Contains("{app}")) t = t.Replace("Roblox", "{app}"); // saved by an older version
+            return t;
+        }
+
+        public static void WriteWarning(string text)
+        {
+            var sb = new StringBuilder("\"");
+            foreach (char c in text.Replace("\r\n", "\n"))
+            {
+                if (c == '"') sb.Append("\\\"");
+                else if (c == '\\') sb.Append("\\\\");
+                else if (c == '\n') sb.Append("\\n");
+                else if (c < 32 || c > 126) sb.Append("\\u").Append(((int)c).ToString("x4"));
+                else sb.Append(c);
+            }
+            SetConfigValue("warningText", sb.Append('"').ToString());
+        }
+
+        // ---- block list (block-list.txt, shared with the guard: one app per line, Name|process,process)
+
+        public const string Header =
+            "# PC Guard block list: one app per line, as  Name|process names (without .exe, * allowed, comma-separated)\r\n" +
+            "# Edit it in PC Guard. Locked out? Press Win+R and type  pcguard-reset\r\n";
+
+        public static List<BlockEntry> ReadList()
+        {
+            var list = new List<BlockEntry>();
+            if (!File.Exists(ListPath)) { list.Add(BlockEntry.Roblox()); return list; }
+            foreach (var raw in File.ReadAllLines(ListPath, Encoding.UTF8))
+            {
+                string line = raw.Trim();
+                int bar = line.IndexOf('|');
+                if (line.Length == 0 || line.StartsWith("#") || bar < 1) continue;
+                list.Add(new BlockEntry { Name = line.Substring(0, bar).Trim(), Processes = line.Substring(bar + 1).Trim() });
+            }
+            return list;
+        }
+
+        public static void WriteList(IEnumerable<BlockEntry> list)
+        {
+            var sb = new StringBuilder(Header);
+            foreach (var e in list) sb.Append(e.Name.Replace("|", "/")).Append('|').Append(e.Processes).Append("\r\n");
+            File.WriteAllText(ListPath, sb.ToString(), new UTF8Encoding(true));
+        }
+
+        // Never blocked (same list as the guard): Windows, PC Guard and the tools you'd use to fix things
+        static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+            "explorer","taskmgr","systemsettings","applicationframehost","control","mmc","regedit","msconfig",
+            "powershell","pwsh","powershell_ise","cmd","conhost","openconsole","windowsterminal","wt",
+            "pcguard","pcguard-setup","claude","ntfy",
+            "winlogon","logonui","lockapp","dwm","csrss","lsass","services","smss","wininit","svchost","sihost",
+            "ctfmon","fontdrvhost","dllhost","rundll32","runtimebroker","shellexperiencehost","startmenuexperiencehost",
+            "searchhost","searchapp","searchui","textinputhost","securityhealthsystray","securityhealthservice",
+            "msmpeng","audiodg","system","idle","registry"
+        };
+
+        // Returns why this program can't be blocked, or null if it can
+        public static string WhyProtected(string processName, string path)
+        {
+            string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows).TrimEnd('\\') + "\\";
+            if (Protected.Contains(processName)) return "it's needed to use or fix the PC (or it's PC Guard itself)";
+            if (!string.IsNullOrEmpty(path) && path.StartsWith(win, StringComparison.OrdinalIgnoreCase)) return "it's part of Windows";
+            return null;
+        }
+
+        public static string ResetCommand
+        {
+            get
+            {
+                return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Microsoft\\WindowsApps\\pcguard-reset.cmd");
             }
         }
 
@@ -323,11 +432,11 @@ namespace PCGuard
         public static new float Scale = 1f;
         static int S(float v) { return (int)Math.Round(v * Scale); }
 
-        Label topicLabel, statusLabel, blockState, lockState;
+        Label topicLabel, statusLabel, blockState, lockState, blockSummary;
         Toggle blockToggle, lockToggle;
         NumericUpDown minutes;
         Button copyBtn, testBtn;
-        LinkLabel changeLink;
+        LinkLabel changeLink, chooseLink;
         bool busy, loading = true;
 
         public MainForm()
@@ -342,14 +451,14 @@ namespace PCGuard
             ForeColor = Theme.Text;
             Font = new Font("Segoe UI", 9.5f);
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size(S(520), S(600));
+            ClientSize = new Size(S(520), S(632));
             Icon = MakeIcon();
 
             // Header
             var shield = new PictureBox { Image = MakeShield(S(44)), Location = new Point(S(28), S(26)), Size = new Size(S(44), S(44)), BackColor = Theme.Bg };
             Controls.Add(shield);
             Controls.Add(MakeLabel("PC Guard", new Font("Segoe UI Semibold", 20f), Theme.Text, S(82), S(20), S(400), S(40), Theme.Bg));
-            Controls.Add(MakeLabel("Keeps your PC on and Roblox off.", Font, Theme.Muted, S(84), S(56), S(400), S(22), Theme.Bg));
+            Controls.Add(MakeLabel("Keeps your PC on and blocked games off.", Font, Theme.Muted, S(84), S(56), S(400), S(22), Theme.Bg));
 
             // Card: phone alerts
             var alerts = new Card { Location = new Point(S(24), S(96)), Size = new Size(S(472), S(214)) };
@@ -374,20 +483,25 @@ namespace PCGuard
             alerts.Controls.Add(changeLink);
 
             // Card: Roblox block
-            var block = new Card { Location = new Point(S(24), S(326)), Size = new Size(S(472), S(104)) };
+            var block = new Card { Location = new Point(S(24), S(326)), Size = new Size(S(472), S(112)) };
             Controls.Add(block);
-            block.Controls.Add(MakeLabel("Roblox block", new Font("Segoe UI Semibold", 12f), Theme.Text, S(20), S(16), S(300), S(26), Theme.Card));
+            block.Controls.Add(MakeLabel("App block", new Font("Segoe UI Semibold", 12f), Theme.Text, S(20), S(16), S(300), S(26), Theme.Card));
             blockState = MakeLabel("", new Font("Segoe UI Semibold", 8.5f), Theme.Muted, S(330), S(36), S(60), S(20), Theme.Card);
             blockState.TextAlign = ContentAlignment.MiddleRight;
             block.Controls.Add(blockState);
-            block.Controls.Add(MakeLabel("Closes Roblox, shows a warning, pings your phone and locks the PC. Starts with Windows.",
-                new Font("Segoe UI", 9f), Theme.Muted, S(20), S(46), S(320), S(44), Theme.Card));
+            blockSummary = MakeLabel("", new Font("Segoe UI", 9f), Theme.Muted, S(20), S(46), S(330), S(36), Theme.Card);
+            block.Controls.Add(blockSummary);
+            chooseLink = MakeLink("Choose apps and message…", S(20), S(84));
+            chooseLink.BackColor = Theme.Card;
+            chooseLink.LinkColor = Theme.Blue;
+            chooseLink.LinkClicked += delegate { OnChooseApps(false); };
+            block.Controls.Add(chooseLink);
             blockToggle = new Toggle { Location = new Point(S(396), S(34)), Size = new Size(S(56), S(30)) };
             blockToggle.Toggled += OnBlockToggle;
             block.Controls.Add(blockToggle);
 
             // Card: auto-lock
-            var lck = new Card { Location = new Point(S(24), S(446)), Size = new Size(S(472), S(104)) };
+            var lck = new Card { Location = new Point(S(24), S(454)), Size = new Size(S(472), S(104)) };
             Controls.Add(lck);
             lck.Controls.Add(MakeLabel("Auto-lock", new Font("Segoe UI Semibold", 12f), Theme.Text, S(20), S(16), S(300), S(26), Theme.Card));
             lockState = MakeLabel("", new Font("Segoe UI Semibold", 8.5f), Theme.Muted, S(330), S(36), S(60), S(20), Theme.Card);
@@ -404,13 +518,15 @@ namespace PCGuard
             lck.Controls.Add(lockToggle);
 
             // Footer
-            var logLink = MakeLink("Open log", S(28), S(566));
+            Controls.Add(MakeLabel("Locked out or blocked the wrong app? Press Win+R and type  pcguard-reset",
+                new Font("Segoe UI", 8.5f), Theme.Muted, S(28), S(570), S(464), S(20), Theme.Bg));
+            var logLink = MakeLink("Open log", S(28), S(598));
             logLink.LinkClicked += delegate { if (File.Exists(Guard.LogPath)) Process.Start("notepad.exe", "\"" + Guard.LogPath + "\""); else Flash("Nothing logged yet"); };
             Controls.Add(logLink);
-            var uninstall = MakeLink("Uninstall", S(100), S(566));
+            var uninstall = MakeLink("Uninstall", S(100), S(598));
             uninstall.LinkClicked += OnUninstall;
             Controls.Add(uninstall);
-            statusLabel = MakeLabel("", new Font("Segoe UI", 9f), Theme.Muted, S(200), S(566), S(292), S(22), Theme.Bg);
+            statusLabel = MakeLabel("", new Font("Segoe UI", 9f), Theme.Muted, S(200), S(598), S(292), S(22), Theme.Bg);
             statusLabel.TextAlign = ContentAlignment.MiddleRight;
             Controls.Add(statusLabel);
 
@@ -437,9 +553,20 @@ namespace PCGuard
             {
                 MessageBox.Show(this, "Setup failed: " + ex.Message, "PC Guard", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
-            SetBusy(false, firstRun ? "Installed. Roblox block is on." : "");
+            SetBusy(false, firstRun ? "Installed. The app block is on." : "");
             RefreshState();
             loading = false;
+            if (firstRun && Guard.HasConfig) OnChooseApps(true); // pick what to block right away
+        }
+
+        void OnChooseApps(bool firstRun)
+        {
+            if (busy || !Guard.HasConfig) return;
+            if (BlockListDialog.Edit(this, firstRun))
+            {
+                Flash(Guard.BlockOn ? "Saved. The guard picks it up in a few seconds." : "Saved. Turn the app block on to use it.");
+                RefreshState();
+            }
         }
 
         void RefreshState()
@@ -447,6 +574,9 @@ namespace PCGuard
             string topic = Guard.ReadTopic();
             topicLabel.Text = topic.Length > 0 ? topic : "(not set up)";
             blockToggle.Checked = Guard.BlockOn;
+            var names = Guard.ReadList().Select(x => x.Name).ToList();
+            if (Guard.ReadAllGames()) names.Add("all games");
+            blockSummary.Text = names.Count == 0 ? "Nothing chosen yet." : "Blocking: " + string.Join(", ", names);
             blockState.Text = blockToggle.Checked ? "ON" : "OFF";
             blockState.ForeColor = blockToggle.Checked ? Theme.Green : Theme.Muted;
             lockToggle.Checked = Guard.AutoLockOn;
@@ -461,7 +591,7 @@ namespace PCGuard
         void SetBusy(bool b, string status)
         {
             busy = b;
-            blockToggle.Enabled = lockToggle.Enabled = minutes.Enabled = testBtn.Enabled = copyBtn.Enabled = changeLink.Enabled = !b;
+            blockToggle.Enabled = lockToggle.Enabled = minutes.Enabled = testBtn.Enabled = copyBtn.Enabled = changeLink.Enabled = chooseLink.Enabled = !b;
             UseWaitCursor = b;
             statusLabel.Text = status ?? "";
         }
@@ -480,9 +610,9 @@ namespace PCGuard
         async void OnBlockToggle(object sender, EventArgs e)
         {
             bool turnOn = !blockToggle.Checked;
-            await Work(turnOn ? "Turning Roblox block on…" : "Turning Roblox block off…",
+            await Work(turnOn ? "Turning the app block on…" : "Turning the app block off…",
                 () => Guard.RunScript("install-guard.ps1", turnOn ? "" : "-Uninstall"),
-                turnOn ? "Roblox block is on" : "Roblox block is off");
+                turnOn ? "App block is on" : "App block is off");
         }
 
         async void OnLockToggle(object sender, EventArgs e)
@@ -524,7 +654,7 @@ namespace PCGuard
         void OnUninstall(object sender, LinkLabelLinkClickedEventArgs e)
         {
             var answer = MessageBox.Show(this,
-                "This turns off the Roblox block and auto-lock, and removes PC Guard from this PC, including its log and your alert code.\n\nUninstall PC Guard?",
+                "This turns off the app block and auto-lock, and removes PC Guard from this PC, including its log and your alert code.\n\nUninstall PC Guard?",
                 "Uninstall PC Guard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
             if (answer != DialogResult.Yes) return;
             SetBusy(true, "Uninstalling…");
@@ -632,6 +762,200 @@ namespace PCGuard
                     result = t; f.DialogResult = DialogResult.OK;
                 };
                 f.Controls.AddRange(new Control[] { info, box, err, ok, cancel });
+                f.AcceptButton = ok; f.CancelButton = cancel;
+                return f.ShowDialog(owner) == DialogResult.OK ? result : null;
+            }
+        }
+    }
+
+    class BlockEntry
+    {
+        public string Name;
+        public string Processes; // comma-separated process names, without .exe, * allowed
+        public static BlockEntry Roblox() { return new BlockEntry { Name = "Roblox", Processes = "*roblox*,bloxstrap,fishstrap" }; }
+        public override string ToString() { return Name + "      (" + Processes + ")"; }
+    }
+
+    // Choose what's blocked, "Block all games" and the warning message. Shown on first run and from "Choose apps".
+    static class BlockListDialog
+    {
+        public static bool Edit(IWin32Window owner, bool firstRun)
+        {
+            Func<float, int> S = v => (int)Math.Round(v * MainForm.Scale);
+            using (var f = new Form())
+            {
+                f.Text = firstRun ? "Set up PC Guard" : "Blocked apps";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.MaximizeBox = f.MinimizeBox = false;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.BackColor = Theme.Bg; f.ForeColor = Theme.Text;
+                f.Font = new Font("Segoe UI", 9.5f);
+                f.AutoScaleMode = AutoScaleMode.None;
+                f.ClientSize = new Size(S(540), S(640));
+                var small = new Font("Segoe UI", 9f);
+
+                Func<string, Font, Color, int, int, int, int, Label> L = (t, font, c, x, y, w, h) =>
+                    new Label { Text = t, Font = font, ForeColor = c, BackColor = Theme.Bg, Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false };
+
+                f.Controls.Add(L(firstRun ? "What should be blocked?" : "Blocked apps", new Font("Segoe UI Semibold", 14f), Theme.Text, S(20), S(14), S(500), S(30)));
+                f.Controls.Add(L("If one of these is opened, it's closed, a warning names it, your phone gets an alert and the PC locks. Roblox is on the list to start with.",
+                    small, Theme.Muted, S(20), S(46), S(500), S(36)));
+
+                var list = new ListBox { Location = new Point(S(20), S(88)), Size = new Size(S(500), S(150)), BackColor = Theme.Inset,
+                    ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10f), IntegralHeight = false };
+                foreach (var e in Guard.ReadList()) list.Items.Add(e);
+                f.Controls.Add(list);
+
+                var err = L("", small, Theme.Red, S(20), S(286), S(500), S(20));
+                f.Controls.Add(err);
+
+                Action<string, string, string> add = (name, proc, path) =>
+                {
+                    err.Text = "";
+                    string why = Guard.WhyProtected(proc, path);
+                    if (why != null) { err.Text = name + " can't be blocked: " + why + "."; return; }
+                    foreach (BlockEntry x in list.Items)
+                        if (x.Processes.Split(',').Any(q => string.Equals(q.Trim(), proc, StringComparison.OrdinalIgnoreCase)))
+                        { err.Text = name + " is already on the list."; return; }
+                    list.Items.Add(new BlockEntry { Name = name, Processes = proc.ToLowerInvariant() });
+                    list.SelectedIndex = list.Items.Count - 1;
+                };
+
+                var addRunning = Btn("+ Running app", Theme.Blue, S(20), S(246), S(150), S);
+                addRunning.Click += delegate
+                {
+                    var pick = ProcessPicker.Pick(f);
+                    if (pick != null) add(pick[0], pick[1], pick[2]);
+                };
+                var addExe = Btn("+ Browse for .exe", Theme.Off, S(178), S(246), S(160), S);
+                addExe.Click += delegate
+                {
+                    using (var o = new OpenFileDialog { Filter = "Programs (*.exe)|*.exe", Title = "Choose the game or app to block" })
+                    {
+                        if (o.ShowDialog(f) != DialogResult.OK) return;
+                        string proc = Path.GetFileNameWithoutExtension(o.FileName);
+                        string name = "";
+                        try { name = FileVersionInfo.GetVersionInfo(o.FileName).FileDescription; } catch { }
+                        if (string.IsNullOrWhiteSpace(name)) name = proc;
+                        add(name.Trim(), proc, o.FileName);
+                    }
+                };
+                var remove = Btn("Remove", Theme.Off, S(420), S(246), S(100), S);
+                remove.Click += delegate { if (list.SelectedIndex >= 0) list.Items.RemoveAt(list.SelectedIndex); err.Text = ""; };
+                f.Controls.AddRange(new Control[] { addRunning, addExe, remove });
+
+                var games = new Toggle { Location = new Point(S(20), S(318)), Size = new Size(S(56), S(30)), BackColor = Theme.Bg, Checked = Guard.ReadAllGames() };
+                games.Toggled += delegate { games.Checked = !games.Checked; };
+                f.Controls.Add(games);
+                f.Controls.Add(L("Block all games", new Font("Segoe UI Semibold", 11f), Theme.Text, S(88), S(314), S(420), S(24)));
+                f.Controls.Add(L("Anything installed by Steam, Epic, EA, Ubisoft, Riot, GOG, Battle.net, Rockstar or the Xbox app. Games installed elsewhere need adding above.",
+                    small, Theme.Muted, S(88), S(338), S(432), S(36)));
+
+                f.Controls.Add(L("Warning message", new Font("Segoe UI Semibold", 11f), Theme.Text, S(20), S(388), S(300), S(24)));
+                f.Controls.Add(L("{app} is replaced by the name of the app that was opened.", small, Theme.Muted, S(20), S(412), S(500), S(20)));
+                var msg = new TextBox { Multiline = true, Location = new Point(S(20), S(436)), Size = new Size(S(500), S(92)), BackColor = Theme.Inset,
+                    ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10f), ScrollBars = ScrollBars.Vertical,
+                    Text = Guard.ReadWarning().Replace("\n", "\r\n") };
+                f.Controls.Add(msg);
+                var resetMsg = new LinkLabel { Text = "Use the default message", AutoSize = true, Location = new Point(S(20), S(532)), LinkColor = Theme.Muted,
+                    ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, Font = small };
+                resetMsg.LinkClicked += delegate { msg.Text = Guard.DefaultWarning.Replace("\n", "\r\n"); };
+                f.Controls.Add(resetMsg);
+
+                f.Controls.Add(L("Always allowed, so you can't lock yourself out: Windows, Task Manager, Settings, PowerShell, PC Guard and Claude. Locked out anyway? Press Win+R and type  pcguard-reset",
+                    small, Theme.Muted, S(20), S(556), S(500), S(36)));
+
+                var ok = Btn(firstRun ? "Save and start blocking" : "Save", Theme.Green, firstRun ? S(300) : S(328), S(596), firstRun ? S(220) : S(92), S);
+                var cancel = Btn(firstRun ? "Skip" : "Cancel", Theme.Off, firstRun ? S(200) : S(428), S(596), S(92), S);
+                cancel.DialogResult = DialogResult.Cancel;
+                bool saved = false;
+                ok.Click += delegate
+                {
+                    try
+                    {
+                        Guard.WriteList(list.Items.Cast<BlockEntry>());
+                        Guard.WriteAllGames(games.Checked);
+                        string t = msg.Text.Trim();
+                        Guard.WriteWarning(t.Length > 0 ? t : Guard.DefaultWarning);
+                        saved = true;
+                        f.DialogResult = DialogResult.OK;
+                    }
+                    catch (Exception ex) { err.Text = "Couldn't save: " + ex.Message; }
+                };
+                f.Controls.AddRange(new Control[] { ok, cancel });
+                f.CancelButton = cancel;
+                f.ShowDialog(owner);
+                return saved;
+            }
+        }
+
+        static Button Btn(string text, Color back, int x, int y, int w, Func<float, int> S)
+        {
+            var b = new Button { Text = text, BackColor = back, ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+                Location = new Point(x, y), Size = new Size(w, S(34)), Cursor = Cursors.Hand, Font = new Font("Segoe UI Semibold", 9.5f) };
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+    }
+
+    // Lists programs with a window open right now; returns { name, process, path } or null
+    static class ProcessPicker
+    {
+        public static string[] Pick(IWin32Window owner)
+        {
+            Func<float, int> S = v => (int)Math.Round(v * MainForm.Scale);
+            var rows = new List<string[]>();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            int self = Process.GetCurrentProcess().Id;
+            foreach (var p in Process.GetProcesses())
+            {
+                try
+                {
+                    if (p.Id == self || p.MainWindowHandle == IntPtr.Zero || string.IsNullOrWhiteSpace(p.MainWindowTitle)) continue;
+                    string path = null, name = null;
+                    try { path = p.MainModule.FileName; name = p.MainModule.FileVersionInfo.FileDescription; } catch { }
+                    if (Guard.WhyProtected(p.ProcessName, path) != null || !seen.Add(p.ProcessName)) continue;
+                    if (string.IsNullOrWhiteSpace(name)) name = p.MainWindowTitle;
+                    rows.Add(new[] { name.Trim(), p.ProcessName, path ?? "", p.MainWindowTitle });
+                }
+                catch { }
+                finally { p.Dispose(); }
+            }
+            rows.Sort((a, b) => string.Compare(a[0], b[0], StringComparison.OrdinalIgnoreCase));
+
+            using (var f = new Form())
+            {
+                f.Text = "Add a running app";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.MaximizeBox = f.MinimizeBox = false;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.BackColor = Theme.Bg; f.ForeColor = Theme.Text;
+                f.Font = new Font("Segoe UI", 9.5f);
+                f.AutoScaleMode = AutoScaleMode.None;
+                f.ClientSize = new Size(S(460), S(400));
+                f.Controls.Add(new Label { Text = "Open the game first, then pick it here. Windows' own programs aren't listed.",
+                    Location = new Point(S(16), S(12)), Size = new Size(S(428), S(36)), ForeColor = Theme.Muted, Font = new Font("Segoe UI", 9f) });
+                var list = new ListBox { Location = new Point(S(16), S(50)), Size = new Size(S(428), S(290)), BackColor = Theme.Inset,
+                    ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, IntegralHeight = false, Font = new Font("Segoe UI", 10f) };
+                foreach (var r in rows) list.Items.Add(r[0] + "      (" + r[1] + ".exe)");
+                if (rows.Count == 0) list.Items.Add("No apps with an open window were found.");
+                f.Controls.Add(list);
+                var ok = new Button { Text = "Add", Location = new Point(S(256), S(352)), Size = new Size(S(90), S(34)), BackColor = Theme.Blue,
+                    ForeColor = Color.White, FlatStyle = FlatStyle.Flat };
+                ok.FlatAppearance.BorderSize = 0;
+                var cancel = new Button { Text = "Cancel", Location = new Point(S(354), S(352)), Size = new Size(S(90), S(34)), BackColor = Theme.Off,
+                    ForeColor = Color.White, FlatStyle = FlatStyle.Flat, DialogResult = DialogResult.Cancel };
+                cancel.FlatAppearance.BorderSize = 0;
+                string[] result = null;
+                EventHandler accept = delegate
+                {
+                    if (rows.Count == 0 || list.SelectedIndex < 0) return;
+                    result = rows[list.SelectedIndex];
+                    f.DialogResult = DialogResult.OK;
+                };
+                ok.Click += accept;
+                list.DoubleClick += accept;
+                f.Controls.AddRange(new Control[] { ok, cancel });
                 f.AcceptButton = ok; f.CancelButton = cancel;
                 return f.ShowDialog(owner) == DialogResult.OK ? result : null;
             }
