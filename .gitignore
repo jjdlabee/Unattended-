@@ -1,0 +1,8 @@
+# Private: contains your ntfy topic (anyone with it can read or send your alerts)
+guard-config.json
+
+# Personal log of catches
+guard-log.txt
+
+# Shortcuts hold this PC's folder path; install-guard.ps1 rebuilds them
+*.lnk
