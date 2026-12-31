@@ -21,8 +21,8 @@ using Microsoft.Win32;
 [assembly: AssemblyTitle("PC Guard")]
 [assembly: AssemblyProduct("PC Guard")]
 [assembly: AssemblyDescription("Keeps your PC on and blocked games off")]
-[assembly: AssemblyVersion("1.3.0.0")]
-[assembly: AssemblyFileVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyFileVersion("1.4.0.0")]
 
 namespace PCGuard
 {
@@ -60,6 +60,7 @@ namespace PCGuard
         public static string ConfigPath { get { return Path.Combine(Dir, "guard-config.json"); } }
         public static string LogPath { get { return Path.Combine(Dir, "guard-log.txt"); } }
         public static string ListPath { get { return Path.Combine(Dir, "block-list.txt"); } }
+        public static string SitePath { get { return Path.Combine(Dir, "site-list.txt"); } }
         public static string ExePath { get { return Path.Combine(Dir, "PCGuard.exe"); } }
         public static string StartupLink
         {
@@ -232,6 +233,14 @@ namespace PCGuard
 
         public static void WriteAllGames(bool on) { SetConfigValue("blockAllGames", on ? "true" : "false"); }
 
+        public static bool ReadSiteBlock()
+        {
+            if (!HasConfig) return false;
+            return Regex.IsMatch(File.ReadAllText(ConfigPath), "\"blockSites\"\\s*:\\s*true");
+        }
+
+        public static void WriteSiteBlock(bool on) { SetConfigValue("blockSites", on ? "true" : "false"); }
+
         public const string DefaultWarning =
             "{app} isn't allowed to be played on this PC.\n\nDon't use it without permission.\n\nIt has been closed and the owner has been notified.";
 
@@ -267,9 +276,16 @@ namespace PCGuard
 
         public static List<BlockEntry> ReadList()
         {
+            if (!File.Exists(ListPath)) return new List<BlockEntry> { BlockEntry.Roblox() };
+            return ReadEntries(ListPath);
+        }
+
+        public static void WriteList(IEnumerable<BlockEntry> list) { WriteEntries(ListPath, Header, list); }
+
+        static List<BlockEntry> ReadEntries(string path)
+        {
             var list = new List<BlockEntry>();
-            if (!File.Exists(ListPath)) { list.Add(BlockEntry.Roblox()); return list; }
-            foreach (var raw in File.ReadAllLines(ListPath, Encoding.UTF8))
+            foreach (var raw in File.ReadAllLines(path, Encoding.UTF8))
             {
                 string line = raw.Trim();
                 int bar = line.IndexOf('|');
@@ -279,12 +295,38 @@ namespace PCGuard
             return list;
         }
 
-        public static void WriteList(IEnumerable<BlockEntry> list)
+        static void WriteEntries(string path, string header, IEnumerable<BlockEntry> list)
         {
-            var sb = new StringBuilder(Header);
+            var sb = new StringBuilder(header);
             foreach (var e in list) sb.Append(e.Name.Replace("|", "/")).Append('|').Append(e.Processes).Append("\r\n");
-            File.WriteAllText(ListPath, sb.ToString(), new UTF8Encoding(true));
+            File.WriteAllText(path, sb.ToString(), new UTF8Encoding(true));
         }
+
+        // ---- game websites (site-list.txt, shared with the guard: Name|words in the tab title, comma-separated, * allowed)
+
+        public const string SiteHeader =
+            "# PC Guard game websites: one site per line, as  Name|words in its tab title (comma-separated, * allowed)\r\n" +
+            "# Words match whole words, in any case. Edit it in PC Guard. Locked out? Press Win+R and type  pcguard-reset\r\n";
+
+        // Same list as DefaultSites in roblox-guard.ps1
+        static readonly string[] DefaultSiteLines = {
+            "Poki|poki", "CrazyGames|crazygames,crazy games", "Coolmath Games|coolmath,coolmathgames", "Friv|friv",
+            "Miniclip|miniclip", "Kongregate|kongregate", "Armor Games|armor games,armorgames", "Y8|y8 games,y8.com",
+            "Lagged|lagged.com", "GamePix|gamepix", "Silvergames|silvergames", "Addicting Games|addicting games,addictinggames",
+            "itch.io|itch.io", "Roblox website|- roblox,roblox.com", "now.gg|now.gg",
+            "Cloud gaming|geforce now,xbox cloud gaming,boosteroid",
+            ".io games|krunker,slither.io,agar.io,paper.io,diep.io,shell shockers,1v1.lol,zombs royale",
+            "Unblocked games|unblocked games,unblocked game,free online games,play free online"
+        };
+
+        public static List<BlockEntry> DefaultSites()
+        {
+            return DefaultSiteLines.Select(l => new BlockEntry { Name = l.Split('|')[0], Processes = l.Split('|')[1] }).ToList();
+        }
+
+        public static List<BlockEntry> ReadSites() { return File.Exists(SitePath) ? ReadEntries(SitePath) : DefaultSites(); }
+
+        public static void WriteSites(IEnumerable<BlockEntry> list) { WriteEntries(SitePath, SiteHeader, list); }
 
         // Never blocked (same list as the guard): Windows, PC Guard and the tools you'd use to fix things
         static readonly HashSet<string> Protected = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
@@ -436,7 +478,7 @@ namespace PCGuard
         Toggle blockToggle, lockToggle;
         NumericUpDown minutes;
         Button copyBtn, testBtn;
-        LinkLabel changeLink, chooseLink;
+        LinkLabel changeLink, chooseLink, sitesLink;
         bool busy, loading = true;
 
         public MainForm()
@@ -496,6 +538,11 @@ namespace PCGuard
             chooseLink.LinkColor = Theme.Blue;
             chooseLink.LinkClicked += delegate { OnChooseApps(false); };
             block.Controls.Add(chooseLink);
+            sitesLink = MakeLink("Game websites…", S(222), S(84));
+            sitesLink.BackColor = Theme.Card;
+            sitesLink.LinkColor = Theme.Blue;
+            sitesLink.LinkClicked += delegate { OnChooseSites(); };
+            block.Controls.Add(sitesLink);
             blockToggle = new Toggle { Location = new Point(S(396), S(34)), Size = new Size(S(56), S(30)) };
             blockToggle.Toggled += OnBlockToggle;
             block.Controls.Add(blockToggle);
@@ -569,6 +616,16 @@ namespace PCGuard
             }
         }
 
+        void OnChooseSites()
+        {
+            if (busy || !Guard.HasConfig) return;
+            if (SitesDialog.Edit(this))
+            {
+                Flash(Guard.BlockOn ? "Saved. The guard picks it up in a few seconds." : "Saved. Turn the app block on to use it.");
+                RefreshState();
+            }
+        }
+
         void RefreshState()
         {
             string topic = Guard.ReadTopic();
@@ -576,6 +633,7 @@ namespace PCGuard
             blockToggle.Checked = Guard.BlockOn;
             var names = Guard.ReadList().Select(x => x.Name).ToList();
             if (Guard.ReadAllGames()) names.Add("all games");
+            if (Guard.ReadSiteBlock()) names.Add("game websites");
             blockSummary.Text = names.Count == 0 ? "Nothing chosen yet." : "Blocking: " + string.Join(", ", names);
             blockState.Text = blockToggle.Checked ? "ON" : "OFF";
             blockState.ForeColor = blockToggle.Checked ? Theme.Green : Theme.Muted;
@@ -591,7 +649,7 @@ namespace PCGuard
         void SetBusy(bool b, string status)
         {
             busy = b;
-            blockToggle.Enabled = lockToggle.Enabled = minutes.Enabled = testBtn.Enabled = copyBtn.Enabled = changeLink.Enabled = chooseLink.Enabled = !b;
+            blockToggle.Enabled = lockToggle.Enabled = minutes.Enabled = testBtn.Enabled = copyBtn.Enabled = changeLink.Enabled = chooseLink.Enabled = sitesLink.Enabled = !b;
             UseWaitCursor = b;
             statusLabel.Text = status ?? "";
         }
@@ -883,6 +941,107 @@ namespace PCGuard
                     catch (Exception ex) { err.Text = "Couldn't save: " + ex.Message; }
                 };
                 f.Controls.AddRange(new Control[] { ok, cancel });
+                f.CancelButton = cancel;
+                f.ShowDialog(owner);
+                return saved;
+            }
+        }
+
+        static Button Btn(string text, Color back, int x, int y, int w, Func<float, int> S)
+        {
+            var b = new Button { Text = text, BackColor = back, ForeColor = Color.White, FlatStyle = FlatStyle.Flat,
+                Location = new Point(x, y), Size = new Size(w, S(34)), Cursor = Cursors.Hand, Font = new Font("Segoe UI Semibold", 9.5f) };
+            b.FlatAppearance.BorderSize = 0;
+            return b;
+        }
+    }
+
+    // Game websites: on/off and the list of sites, matched against the title of the tab that's showing
+    static class SitesDialog
+    {
+        public static bool Edit(IWin32Window owner)
+        {
+            Func<float, int> S = v => (int)Math.Round(v * MainForm.Scale);
+            using (var f = new Form())
+            {
+                f.Text = "Game websites";
+                f.FormBorderStyle = FormBorderStyle.FixedDialog;
+                f.MaximizeBox = f.MinimizeBox = false;
+                f.StartPosition = FormStartPosition.CenterParent;
+                f.BackColor = Theme.Bg; f.ForeColor = Theme.Text;
+                f.Font = new Font("Segoe UI", 9.5f);
+                f.AutoScaleMode = AutoScaleMode.None;
+                f.ClientSize = new Size(S(540), S(604));
+                var small = new Font("Segoe UI", 9f);
+
+                Func<string, Font, Color, int, int, int, int, Label> L = (t, font, c, x, y, w, h) =>
+                    new Label { Text = t, Font = font, ForeColor = c, BackColor = Theme.Bg, Location = new Point(x, y), Size = new Size(w, h), UseMnemonic = false };
+
+                var on = new Toggle { Location = new Point(S(20), S(20)), Size = new Size(S(56), S(30)), BackColor = Theme.Bg, Checked = Guard.ReadSiteBlock() };
+                on.Toggled += delegate { on.Checked = !on.Checked; };
+                f.Controls.Add(on);
+                f.Controls.Add(L("Block game websites", new Font("Segoe UI Semibold", 14f), Theme.Text, S(88), S(16), S(430), S(30)));
+                f.Controls.Add(L("If a browser tab showing one of these is open, the tab is closed, a warning names the site, your phone gets an alert and the PC locks.",
+                    small, Theme.Muted, S(88), S(48), S(432), S(36)));
+
+                var list = new ListBox { Location = new Point(S(20), S(94)), Size = new Size(S(500), S(220)), BackColor = Theme.Inset,
+                    ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle, Font = new Font("Segoe UI", 10f), IntegralHeight = false };
+                foreach (var e in Guard.ReadSites()) list.Items.Add(e);
+                f.Controls.Add(list);
+
+                f.Controls.Add(L("Add a site: its name or words in its tab title, for example  Poki  or  unblocked games", small, Theme.Muted, S(20), S(322), S(500), S(20)));
+                var box = new TextBox { Location = new Point(S(20), S(346)), Width = S(392), Font = new Font("Segoe UI", 10.5f),
+                    BackColor = Theme.Inset, ForeColor = Theme.Text, BorderStyle = BorderStyle.FixedSingle };
+                f.Controls.Add(box);
+                var err = L("", small, Theme.Red, S(20), S(420), S(500), S(20));
+                f.Controls.Add(err);
+
+                var add = Btn("+ Add", Theme.Blue, S(420), S(344), S(100), S);
+                add.Click += delegate
+                {
+                    err.Text = "";
+                    string t = Regex.Replace(box.Text.Replace("|", " ").Replace(",", " "), "\\s+", " ").Trim();
+                    if (t.Length < 3) { err.Text = "Type at least 3 letters."; return; }
+                    if (Regex.IsMatch(t, "^[*\\s]*$") || Regex.IsMatch(t, "(?i)^\\*?\\s*(claude|github|ntfy|pc guard)\\s*\\*?$"))
+                    { err.Text = "That would match too much, or a page that's always allowed."; return; }
+                    foreach (BlockEntry x in list.Items)
+                        if (x.Processes.Split(',').Any(q => string.Equals(q.Trim(), t, StringComparison.OrdinalIgnoreCase)))
+                        { err.Text = t + " is already on the list."; return; }
+                    list.Items.Add(new BlockEntry { Name = t, Processes = t.ToLowerInvariant() });
+                    list.SelectedIndex = list.Items.Count - 1;
+                    box.Text = "";
+                };
+                f.Controls.Add(add);
+
+                var remove = Btn("Remove", Theme.Off, S(20), S(384), S(100), S);
+                remove.Click += delegate { if (list.SelectedIndex >= 0) list.Items.RemoveAt(list.SelectedIndex); err.Text = ""; };
+                f.Controls.Add(remove);
+                var defaults = new LinkLabel { Text = "Put back the starting list", AutoSize = true, Location = new Point(S(136), S(392)), LinkColor = Theme.Muted,
+                    ActiveLinkColor = Theme.Text, LinkBehavior = LinkBehavior.HoverUnderline, Font = small };
+                defaults.LinkClicked += delegate { list.Items.Clear(); foreach (var e in Guard.DefaultSites()) list.Items.Add(e); err.Text = ""; };
+                f.Controls.Add(defaults);
+
+                f.Controls.Add(L("Works in Chrome, Edge, Firefox, Brave, Opera and Vivaldi. Only the tab that's showing is checked, so a game in a background tab is caught when someone switches to it. " +
+                    "Claude, GitHub and ntfy pages are always allowed. Closed the wrong tab? Remove the site here, or press Win+R and type  pcguard-reset",
+                    small, Theme.Muted, S(20), S(446), S(500), S(92)));
+
+                var ok = Btn("Save", Theme.Green, S(328), S(556), S(92), S);
+                var cancel = Btn("Cancel", Theme.Off, S(428), S(556), S(92), S);
+                cancel.DialogResult = DialogResult.Cancel;
+                bool saved = false;
+                ok.Click += delegate
+                {
+                    try
+                    {
+                        Guard.WriteSites(list.Items.Cast<BlockEntry>());
+                        Guard.WriteSiteBlock(on.Checked);
+                        saved = true;
+                        f.DialogResult = DialogResult.OK;
+                    }
+                    catch (Exception ex) { err.Text = "Couldn't save: " + ex.Message; }
+                };
+                f.Controls.AddRange(new Control[] { ok, cancel });
+                f.AcceptButton = add;
                 f.CancelButton = cancel;
                 f.ShowDialog(owner);
                 return saved;

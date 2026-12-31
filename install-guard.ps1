@@ -39,6 +39,7 @@ if (-not (Test-Path $cfgPath)) {
         warningSeconds = 12
         warningText    = "{app} isn't allowed to be played on this PC.`n`nDon't use it without permission.`n`nIt has been closed and the owner has been notified."
         blockAllGames  = $false
+        blockSites     = $false
     } | ConvertTo-Json | Set-Content -Path $cfgPath -Encoding UTF8
 }
 

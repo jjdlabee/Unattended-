@@ -2,7 +2,7 @@
 
 Stops other people from playing Roblox, or any other game or app you choose, on your PC or phone while you're away, and tells you when they try. Your PC stays on, so things like remote Claude sessions keep running.
 
-You choose what's blocked: Roblox is on the list to start with, you can add any app, and a **Block all games** switch covers games without listing them one by one.
+You choose what's blocked: Roblox is on the list to start with, you can add any app, and a **Block all games** switch covers games without listing them one by one. On a PC, **Game websites** also blocks browser games such as Poki, CrazyGames, Coolmath Games, now.gg and "unblocked games" sites.
 
 When someone opens a blocked app:
 
@@ -54,6 +54,7 @@ Keep the code private. Anyone who has it can read your alerts or send you fake o
 
 **PC Guard (Windows)**
 - **App block**: on or off. It's on after install and starts with Windows.
+- **Game websites**: an on/off switch and a list of sites (Poki, CrazyGames, Coolmath Games, Friv, Miniclip, now.gg, the .io games, "unblocked games" and more). If a browser tab showing one is open, the tab is closed, then the warning, alert and lock follow as for apps. Add a site by typing its name or words from its tab title. Works in Chrome, Edge, Firefox, Brave, Opera and Vivaldi. To see what it would catch without closing anything, run `powershell -ExecutionPolicy Bypass -File "$env:LOCALAPPDATA\PCGuard\roblox-guard.ps1" -Sites`.
 - **Choose apps and message**: the block list. Add a game that's running (open it first), or browse to its `.exe`. **Block all games** covers anything installed by Steam, Epic, EA, Ubisoft, Riot, GOG, Battle.net, Rockstar or the Xbox app; games installed elsewhere need adding. In the warning message, `{app}` becomes the app's name.
 - **Auto-lock**: locks the PC after N minutes idle. It's off by default, so you can catch people in the act.
 - **Open log**: every catch, with the time.
@@ -72,7 +73,9 @@ Some apps can never be blocked, whatever the list says, so you can't lock yourse
 - **PC:** anything that's part of Windows (everything in `C:\Windows`), File Explorer, Task Manager, Settings, PowerShell, Command Prompt, Windows Terminal, PC Guard, Claude and ntfy.
 - **Phone:** Settings, the Phone app, your home screen, the system UI, the package installer, Phone Guard, Claude and ntfy.
 
-If something still goes wrong, these emergency resets put the list back to just Roblox and turn **Block all games** off:
+Pages from Claude, GitHub and ntfy are never closed by **Game websites**, whatever the list says.
+
+If something still goes wrong, these emergency resets put the list back to just Roblox and turn **Block all games** (and on a PC, **Game websites**) off:
 
 | | Reset the list | Turn the block off completely |
 |---|---|---|
@@ -88,6 +91,7 @@ On the PC your old list is kept as `block-list.backup.txt`. Some phone makers' P
 - On a PC, someone who knows Task Manager can end the guard (it shows as *Windows PowerShell*). On a phone, someone who knows how can turn off Usage access in Settings.
 - The power button still works from the lock screen. Restarting the PC ends anything that was running.
 - If PC Guard can't close a blocked app (for example, someone ran it as administrator), you get a **"… could NOT be closed"** alert and the PC locks once. It won't keep locking you out. End the app in Task Manager.
+- **Game websites** reads the title of the tab that's showing, so a game in a background tab is caught when someone switches to it. A site that doesn't put its name in the tab title isn't caught until you add words that are in it. A browser not listed above isn't checked. The tab is closed with Ctrl+W. If that doesn't work, the whole browser window is closed, and if even that fails you get a **"… could NOT be closed"** alert.
 - **Block all games** on a PC works from the folders the big launchers install to, so a game installed somewhere else isn't covered until you add it. On a phone it relies on the app marking itself as a game, which nearly all games do.
 - Phone Guard pauses while the screen is off or locked, so it uses almost no battery then. While the phone is in use it checks every 1.5 seconds.
 
@@ -95,7 +99,7 @@ On the PC your old list is kept as `block-list.backup.txt`. Some phone makers' P
 
 | Path | What it is |
 |---|---|
-| `roblox-guard.ps1` | The Windows guard loop (`-Test` simulates a catch, `-NoLock` skips the lock). Reads `block-list.txt` (one app per line, `Name|process,process`, `*` allowed) and `guard-config.json`, and picks up changes without a restart |
+| `roblox-guard.ps1` | The Windows guard loop (`-Test` simulates a catch, `-NoLock` skips the lock, `-Sites` lists browser tabs and what they match). Reads `block-list.txt` (one app per line, `Name|process,process`, `*` allowed), `site-list.txt` (one site per line, `Name|words,words`, matched as whole words against browser window titles, `*` allowed) and `guard-config.json`, and picks up changes without a restart |
 | `reset-guard.ps1` | Emergency reset behind `pcguard-reset` (`off` turns the block off) |
 | `install-guard.ps1` | Turns the guard on or off (`-Uninstall`), makes the config and shortcuts |
 | `enable-autolock.ps1` | Auto-lock on (`-Minutes N`) or `-Off` |
@@ -104,6 +108,6 @@ On the PC your old list is kept as `block-list.backup.txt`. Some phone makers' P
 | `android/` | Phone Guard (Kotlin, Material 3, minSdk 28). A foreground service polls UsageStatsManager for blocked packages (or `ApplicationInfo.CATEGORY_GAME`); the warning is a full-screen activity started over it; locking uses a device-admin force-lock policy |
 | `.github/workflows/release.yml` | Builds the APK and .exe and publishes a release when a `v*` tag is pushed |
 
-The Windows files install to `%LOCALAPPDATA%\PCGuard`. `guard-config.json` there holds the alert code, warning text and `blockAllGames`; `block-list.txt` holds the block list. See `guard-config.example.json`.
+The Windows files install to `%LOCALAPPDATA%\PCGuard`. `guard-config.json` there holds the alert code, warning text, `blockAllGames` and `blockSites`; `block-list.txt` holds the block list and `site-list.txt` the game websites. See `guard-config.example.json`.
 
 Build the APK locally with JDK 17 and the Android SDK: `cd android && ./gradlew assembleRelease`. Release signing uses the `GUARD_KEYSTORE*` and `GUARD_KEY_*` environment variables, or the repo secrets in CI. Without them it falls back to the debug key.

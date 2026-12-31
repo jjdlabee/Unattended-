@@ -1,6 +1,6 @@
 # PC Guard emergency reset. Run it from anywhere: press Win+R, type  pcguard-reset  and press Enter.
-#   pcguard-reset        block list back to just Roblox, "Block all games" off (your old list is kept
-#                        as block-list.backup.txt)
+#   pcguard-reset        block list back to just Roblox, "Block all games" and game websites off (your
+#                        old list is kept as block-list.backup.txt; the website list is left as it is)
 #   pcguard-reset off    turn the app block off completely (turn it back on in PC Guard)
 param([string]$Mode = '', [switch]$Quiet)   # -Quiet: no message box (for testing)
 
@@ -34,6 +34,7 @@ Set-Content -Path $listPath -Encoding UTF8 -NoNewline -Value (
 if (Test-Path $cfgPath) {
     $text = Get-Content $cfgPath -Raw
     $text = $text -replace '("blockAllGames"\s*:\s*)true', '${1}false'
+    $text = $text -replace '("blockSites"\s*:\s*)true', '${1}false'
     Set-Content -Path $cfgPath -Value $text -Encoding UTF8 -NoNewline
 }
 
@@ -41,5 +42,5 @@ if (Test-Path $cfgPath) {
 if (Test-Path $startup) {
     & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $here 'install-guard.ps1') | Out-Null
 }
-Write-GuardLog 'RESET  pcguard-reset: block list back to Roblox only, all games off'
-Show-Box ("PC Guard was reset: only Roblox is blocked now, and `"Block all games`" is off.`n`nYour old list was saved as block-list.backup.txt in $here.`n`nTo turn the block off completely, press Win+R and type:  pcguard-reset off")
+Write-GuardLog 'RESET  pcguard-reset: block list back to Roblox only, all games and game websites off'
+Show-Box ("PC Guard was reset: only Roblox is blocked now, and `"Block all games`" and game websites are off.`n`nYour old list was saved as block-list.backup.txt in $here.`n`nTo turn the block off completely, press Win+R and type:  pcguard-reset off")
